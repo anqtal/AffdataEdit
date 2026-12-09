@@ -210,6 +210,10 @@ namespace Arcade.Gameplay.Chart
 		{
 			return hasTimingGroup.TimingGroup?.GroupHide ?? false;
 		}
+		public static float GroupAlpha(this IHasTimingGroup hasTimingGroup)
+		{
+			return hasTimingGroup.TimingGroup?.GroupAlpha ?? 1;
+		}
 		public static Vector3 FallDirection(this IHasTimingGroup hasTimingGroup)
 		{
 			int angleX = hasTimingGroup.TimingGroup?.AngleX ?? 0;
@@ -266,6 +270,7 @@ namespace Arcade.Gameplay.Chart
         ArcahvDistort,
         ArcahvDebris,
         Redline,
+        GroupAlpha,
 	}
 	public abstract class ArcEvent
 	{
@@ -330,6 +335,15 @@ namespace Arcade.Gameplay.Chart
 						EffectValue = argument.data;
 				}
 			}
+            // ArcCreate's groupalpha(duration ms, alpha 0-255); serialized from RawParams as written.
+            if (RawType == "groupalpha" && RawParams.Count == 2
+                && (RawParams[0] is RawAffFloat || RawParams[0] is RawAffInt)
+                && (RawParams[1] is RawAffFloat || RawParams[1] is RawAffInt))
+            {
+                Type = SceneControlType.GroupAlpha;
+                Duration = RawParams[0] is RawAffFloat ms ? ms.data : ((RawAffInt)RawParams[0]).data;
+                EffectValue = RawParams[1] is RawAffInt alpha ? alpha.data : Mathf.RoundToInt(((RawAffFloat)RawParams[1]).data);
+            }
 			TimingGroup = timingGroup;
 		}
 		public IRawAffItem IntoRawItem()
@@ -1468,6 +1482,7 @@ namespace Arcade.Gameplay.Chart
 		public int AngleX = 0;
 		public int AngleY = 0;
 		public bool GroupHide = false;
+		public float GroupAlpha = 1;
 		public float earliestRenderTime = 0;
 		public float latestRenderTime = 0;
 

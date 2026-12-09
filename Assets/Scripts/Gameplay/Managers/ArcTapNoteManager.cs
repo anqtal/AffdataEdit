@@ -214,7 +214,7 @@ namespace Arcade.Gameplay
                 Vector3 world = parentMatrix.MultiplyPoint3x4(position);
                 matrix.m03 = world.x; matrix.m13 = world.y; matrix.m23 = world.z; matrix.m33 = 1;
                 t.RenderMatrix = matrix;
-				t.Alpha = ArcadeAlphaAppearance.TapAlpha(pos);
+				t.Alpha = ArcadeAlphaAppearance.TapAlpha(pos) * t.GroupAlpha();
 			}
 		}
         internal Matrix4x4 GetRenderMatrix(ArcTap tap)
@@ -225,7 +225,7 @@ namespace Arcade.Gameplay
             float pos = tap.Position / 1000f;
             float length = ArcCameraManager.Instance.EditorCamera ? 2f
                 : ArcadeAlphaAppearance.TapLength(pos, timing.CalculateVelocityAtTiming(tap.Timing, tap.TimingGroup)) / DefaultSprite.bounds.size.y;
-            tap.Alpha = ArcadeAlphaAppearance.TapAlpha(pos);
+            tap.Alpha = ArcadeAlphaAppearance.TapAlpha(pos) * tap.GroupAlpha();
             tap.RenderMatrix = NoteLayer.localToWorldMatrix * Matrix4x4.TRS(new Vector3(tap.WorldX, pos, 0),
                 TapNotePrefab.transform.localRotation, new Vector3(-WidthScale * tap.Width, length, 1));
             return tap.RenderMatrix;

@@ -81,7 +81,9 @@ public class ArcSceneControlManager : MonoBehaviour
 		foreach (ArcTimingGroup tg in ArcTimingManager.Instance.timingGroups)
 		{
 			tg.GroupHide = false;
+			tg.GroupAlpha = 1;
 		}
+		groupAlphaFades.Clear();
 
 		foreach (ArcSceneControl sc in orderedSceneControls)
 		{
@@ -148,6 +150,22 @@ public class ArcSceneControlManager : MonoBehaviour
 						timingGroup.GroupHide = sc.Enable;
 					}
 					break;
+				case SceneControlType.GroupAlpha:
+					if (sc.TimingGroup != null)
+					{
+						// Fade linearly from the group's alpha at sc.Timing, like ArcCreate's key pair.
+						groupAlphaFades.TryGetValue(sc.TimingGroup, out GroupAlphaFade previous);
+						var fade = new GroupAlphaFade
+						{
+							Start = groupAlphaFades.ContainsKey(sc.TimingGroup) ? previous.ValueAt(sc.Timing) : 1,
+							Target = sc.EffectValue / 255f,
+							Timing = sc.Timing,
+							Duration = sc.Duration,
+						};
+						groupAlphaFades[sc.TimingGroup] = fade;
+						sc.TimingGroup.GroupAlpha = fade.ValueAt(ArcGameplayManager.Instance.ChartTiming);
+					}
+					break;
 				case SceneControlType.EnwidenCamera:
 					{
 						int offset = ArcGameplayManager.Instance.ChartTiming - sc.Timing;
@@ -194,6 +212,18 @@ public class ArcSceneControlManager : MonoBehaviour
 			EvaluateDarkenScale(scaleStart, scaleTarget, scaleStartTiming, scaleDuration, timing));
         UpdateArcahvEffects();
 	}
+
+    private readonly Dictionary<ArcTimingGroup, GroupAlphaFade> groupAlphaFades = new Dictionary<ArcTimingGroup, GroupAlphaFade>();
+
+    private struct GroupAlphaFade
+    {
+        public float Start, Target, Timing, Duration;
+        public float ValueAt(float timing)
+        {
+            if (Duration <= 0 || timing >= Timing + Duration) return Target;
+            return Mathf.Lerp(Start, Target, Mathf.Clamp01((timing - Timing) / Duration));
+        }
+    }
 
     private GameObject arcahvRoot;
     private CanvasGroup arcahvDistort, arcahvDebris;

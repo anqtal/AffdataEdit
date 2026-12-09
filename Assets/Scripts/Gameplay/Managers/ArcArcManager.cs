@@ -426,6 +426,7 @@ namespace Arcade.Gameplay
                     t.arcRenderer.Highlight = t.RenderingHighlight;
                     t.arcRenderer.Alpha = t.RenderingAlpha;
                 }
+                t.arcRenderer.Alpha *= t.GroupAlpha();
                 if (!hidden) t.arcRenderer.UpdateArc();
                 if (!hidden && !t.IsVoid && !t.NoInput() && t.Judging)
                     ArcEffectManager.Instance.ShowLongNoteHitType(t, t.arcRenderer.JudgePosition);
@@ -463,13 +464,13 @@ namespace Arcade.Gameplay
 			if (pos > -80 && pos <= 80)
 			{
 				t.Enable = true;
-                t.Alpha = 240f / 255f;
+                t.Alpha = 240f / 255f * t.GroupAlpha();
 				t.UpdatePosition(pos);
 			}
 			else if (pos > 80 && pos <= 90)
 			{
 				t.Enable = true;
-				t.Alpha = ArcadeAlphaAppearance.TapAlpha(pos) * (240f / 255f);
+				t.Alpha = ArcadeAlphaAppearance.TapAlpha(pos) * (240f / 255f) * t.GroupAlpha();
 				t.UpdatePosition(pos);
 			}
 			else

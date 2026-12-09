@@ -130,7 +130,7 @@ namespace Arcade.Gameplay
 					}
 					t.Highlight = false;
 				}
-				t.Alpha = alpha * 0.8627451f;
+				t.Alpha = alpha * 0.8627451f * t.GroupAlpha();
 			}
 		}
         // Distances increase away from the judgement line here. Resolve the effective
