@@ -72,10 +72,11 @@ namespace Arcade.Compose.Editing
                 || !AdeGameplayContentInputHandler.InputActive || !ArcGameplayManager.Instance.IsLoaded) return false;
             var selected = AdeSelectionManager.Instance.SelectedNotes;
             bool alt = Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed);
+            if (selected.Count == 0 || (alt && Mode == DragMode.Time)) return false;
             var targets = ResolveDragTargets(selected);
-            bool whole = targets.Length > 1 || targets.Any(n => n is ArcArc arc && arc.ArcTaps.Count > 0 && AdeSelectionManager.IsSingleArcTapHost(arc))
-                || (Mode == DragMode.Position && alt);
-            if (whole && targets.Length > 0)
+            bool singleArcTapHost = targets.Length == 1 && targets[0] is ArcArc arc
+                && arc.ArcTaps.Count > 0 && AdeSelectionManager.IsSingleArcTapHost(arc);
+            if (alt || singleArcTapHost)
             {
                 var token = new CancellationTokenSource();
                 return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
