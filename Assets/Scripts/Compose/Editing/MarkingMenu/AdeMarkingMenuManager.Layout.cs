@@ -138,7 +138,6 @@ namespace Arcade.Compose
 				ShowVerticalPage(position, items, null);
 				return;
 			}
-            items = ArrangeRingItems(items);
 			int itemCount = items.Length;
 			if (itemCount == 0) return;
             // Every visible action occupies one slot; odd menus have no empty slot.

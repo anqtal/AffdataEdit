@@ -38,7 +38,10 @@ namespace Arcade.Compose.MarkingMenu
 		internal float VerticalWidth;
 		internal string VerticalCaption;
 		internal System.Func<string> IconKind;
-		internal bool HasVerticalSubMenu => !VerticalLeaf && (VerticalSubItems ?? (HasSubMenu ? SubItems : null))?.Length > 0;
+		// Inspect raw children when rebuilding a page after its preferences change.
+		internal bool MenuSubmenuEmpty;
+		internal bool HasRawVerticalSubMenu => !VerticalLeaf && (VerticalSubItems ?? (HasSubMenu ? SubItems : null))?.Length > 0;
+		internal bool HasVerticalSubMenu => !MenuSubmenuEmpty && HasRawVerticalSubMenu;
 
 		public float Degree { get; set; }
 		public string Text
@@ -50,7 +53,7 @@ namespace Arcade.Compose.MarkingMenu
 			set
 			{
 				caption = value;
-				ItemText.text = value + (HasSubMenu && !verticalStyle ? " ·" : "");
+				ItemText.text = value + (HasSubMenu && !MenuSubmenuEmpty && !verticalStyle ? " ·" : "");
 			}
 		}
 		public Vector2 Position

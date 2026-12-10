@@ -153,6 +153,44 @@ namespace Arcade.Compose
 			arcMoreItem.VerticalSubItems = items.ToArray();
 		}
 
+		// Preserve compact default rows, but never force a pair together against a
+		// customized order. A separately placed chevron gets an intelligible label.
+		private static void ConfigureVerticalRows(MarkingMenuItem[] items)
+		{
+			foreach (var item in items)
+			{
+				item.VerticalColumn = 0;
+				if (item.name == "ContextMenuArcOptions") item.VerticalCaption = "Arc · 属性";
+				else if (item.name == "ContextMenuSiOptions") item.VerticalCaption = "Si · 更多类型";
+				else if (item.name == "ContextMenuSoOptions") item.VerticalCaption = "So · 更多类型";
+				else if (item.name == "ContextMenuArcColors") item.VerticalCaption = "更多颜色";
+			}
+			void Group(params string[] names)
+			{
+				for (int i = 0; i + names.Length <= items.Length; i++)
+				{
+					bool match = true;
+					for (int j = 0; j < names.Length; j++) if (items[i + j].name != names[j]) { match = false; break; }
+					if (!match) continue;
+					for (int j = 0; j < names.Length; j++)
+					{
+						var item = items[i + j];
+						item.VerticalColumn = j + 1;
+						if (item.name == "ContextMenuArcOptions" || item.name == "ContextMenuSiOptions"
+							|| item.name == "ContextMenuSoOptions" || item.name == "ContextMenuArcColors") item.VerticalCaption = "";
+					}
+					return;
+				}
+			}
+			Group("Tap", "Hold");
+			Group("Arc", "ContextMenuArcOptions");
+			Group("ContextMenuArcTap", "ContextMenuSingleArcTap");
+			Group("Idle", "Exit");
+			Group("ContextMenuArcColor" + ArcColors.BlueId, "ContextMenuArcColor" + ArcColors.RedId, "ContextMenuArcColors");
+			Group("SI", "ContextMenuSiOptions");
+			Group("SO", "ContextMenuSoOptions");
+		}
+
 		private static MarkingMenuItem CloneVerticalItem(MarkingMenuItem template, string name, string text)
 		{
 			var item = Instantiate(template, template.transform.parent);

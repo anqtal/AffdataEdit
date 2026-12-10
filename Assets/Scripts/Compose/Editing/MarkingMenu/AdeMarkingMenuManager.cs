@@ -95,7 +95,7 @@ namespace Arcade.Compose
 			{
 				var target = PointerTarget();
 				var selected = target ? target.GetComponentInParent<MarkingMenuItem>() : null;
-				if (verticalStyle ? VerticalPageDepth(selected) < 0 : System.Array.IndexOf(shownItems.Peek().Items, selected) < 0) selected = null;
+				if (verticalStyle ? VerticalPageDepth(selected) < 0 : shownItems.Count == 0 || System.Array.IndexOf(shownItems.Peek().Items, selected) < 0) selected = null;
 				Exit();
 				if (selected) selected.OnConfirmed.Invoke();
 			}
@@ -135,8 +135,7 @@ namespace Arcade.Compose
 			var items = GetCurrentMenuItems();
 			if (items.Length == 0) return;
 			verticalStyle = ArcadeComposeManager.Instance.ArcadePreference.VerticalContextMenu;
-			if (verticalStyle) items = ArrangeVerticalItems(items);
-			keepOpen = ArcadeComposeManager.Instance.ArcadePreference.VerticalContextMenu
+			keepOpen = verticalStyle
 				&& ArcadeComposeManager.Instance.ArcadePreference.KeepContextMenuOpen;
 			openedChart = ArcGameplayManager.Instance.Chart;
 			CreateInputBlocker();
@@ -212,10 +211,12 @@ namespace Arcade.Compose
 			{
 				if (item == backItem) { ReturnParentMenu(); return; }
 				if (System.Array.IndexOf(shownItems.Peek().Items, item) < 0) return;
-				if (item.HasSubMenu && item.SubItems.Length > 0)
+				if (item.HasSubMenu && !item.MenuSubmenuEmpty && item.SubItems.Length > 0)
 				{
+					var children = PrepareSubMenu(item, item.SubItems);
+					if (children.Length == 0) return;
 					parentItems.Add(item);
-					ShowSubMenu(item.SubItems);
+					ShowSubMenu(children);
 					ShowBackItem(item);
 					return;
 				}
@@ -277,15 +278,18 @@ namespace Arcade.Compose
 				CheckVertical();
 				return;
 			}
+			if (shownItems.Count == 0) return;
 			foreach (var item in shownItems.Peek().Items)
 			{
 				if (item.PointerHangOver)
 				{
-					if (item.HasSubMenu)
+					if (item.HasSubMenu && !item.MenuSubmenuEmpty)
 					{
+						var children = PrepareSubMenu(item, item.SubItems);
+						if (children.Length == 0) return;
 						item.OnHangOver.Invoke();
 						item.OnConfirmed.Invoke();
-						ShowSubMenu(item.SubItems);
+						ShowSubMenu(children);
 						return;
 					}
 				};
@@ -303,13 +307,15 @@ namespace Arcade.Compose
 					CloseVerticalSubMenus(depth);
 					if (item.HasVerticalSubMenu)
 					{
+						var children = PrepareSubMenu(item, item.VerticalSubItems ?? item.SubItems);
+						if (children.Length == 0) return;
 						// Click mode defers parent confirmation until a leaf is chosen (see ClickItem).
 						if (!keepOpen)
 						{
 							item.OnHangOver.Invoke();
 							item.OnConfirmed.Invoke();
 						}
-						ShowVerticalSubMenu(item);
+						ShowVerticalSubMenu(item, children);
 					}
 					return;
 				}
@@ -326,11 +332,13 @@ namespace Arcade.Compose
 			}
 			return -1;
 		}
-		private void ShowVerticalSubMenu(MarkingMenuItem parent)
+		private void ShowVerticalSubMenu(MarkingMenuItem parent, MarkingMenuItem[] children = null)
 		{
+			children ??= PrepareSubMenu(parent, parent.VerticalSubItems ?? parent.SubItems);
+			if (children.Length == 0) return;
 			parentItems.Add(parent);
 			parent.Expanded = true;
-			ShowVerticalPage(Vector2.zero, parent.VerticalSubItems ?? parent.SubItems, parent);
+			ShowVerticalPage(Vector2.zero, children, parent);
 		}
 		// Closes the cascaded submenus opened from the page at this depth.
 		private void CloseVerticalSubMenus(int depth)
