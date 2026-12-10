@@ -37,7 +37,7 @@ Windows 文件选择器先在 Windows runner 用 MSVC 编译 `Native/Windows/Fil
 `<前缀>` 为 `windows`、`macos`、`updater/windows`、`updater/macos`：
 
 - `<前缀>/objects/<SHA256>`：不可变文件对象，重复内容跳过上传。
-- `<前缀>/releases/<commit>.json`：各版本完整文件清单。
+- `<前缀>/releases/<commit>.json`：当前发布版本的完整文件清单。
 - `<前缀>/latest.json`：客户端下载的最新清单，最后上传，`Cache-Control: no-store`。
 
 macOS 清单路径以 `AffdataEdit.app/` 开头（`updater-config.json` 和 `build-version.txt`
@@ -46,7 +46,8 @@ macOS 清单路径以 `AffdataEdit.app/` 开头（`updater-config.json` 和 `bui
 
 使用自定义域名时，不要让 CDN Cache Rule 覆盖 latest.json 的 no-store。
 目前可使用 bucket 的 r2.dev 公开地址，它有限流，正式分发建议绑定自定义域名。
-旧 R2 对象不删除，避免正在下载旧清单的客户端失败。
+每个前缀发布成功后，发布器核对最新清单引用的文件，再立即清理该前缀的旧清单和旧版独有文件。
+正在下载旧版的用户如遇到文件已删除，重新运行更新器即可获取最新清单。
 
 ## 客户端
 
