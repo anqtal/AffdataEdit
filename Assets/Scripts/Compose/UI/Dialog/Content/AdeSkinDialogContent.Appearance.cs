@@ -69,12 +69,12 @@ namespace Arcade.Compose.Dialog
             preference.Particle = preset.Particle;
         }
 
-        private void ApplyAppearance() => ApplyAppearance(preference.SkinSide);
+        private void ApplyAppearance() => ApplyAppearance(preference.SkinSide, preference.PresetNote);
 
-        private void ApplyAppearance(Side side)
+        private void ApplyAppearance(Side side, int presetNote)
         {
             ArcSkinManager.Instance.ApplyAppearance(preference.Appearance, side);
-            ArcSkinManager.Instance.ApplyPresetExtras(preference.PresetNote, preference.HitEffect, preference.Particle, side);
+            ArcSkinManager.Instance.ApplyPresetExtras(presetNote, preference.HitEffect, preference.Particle, side);
             if (!string.IsNullOrEmpty(preference.Appearance.Track))
                 ArcTapNoteManager.Instance.SetConnectionLineColor(side == Side.Conflict || side == Side.DarkLephon
                     ? Affdata.Core.Chart.ConnectionLineStyle.Conflict : Affdata.Core.Chart.ConnectionLineStyle.Light);

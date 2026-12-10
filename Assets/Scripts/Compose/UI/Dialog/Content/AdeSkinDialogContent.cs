@@ -627,7 +627,7 @@ namespace Arcade.Compose.Dialog
 			ArcSkinManager.Instance.SetNoteSideSkin(AdeSkinHost.Instance.skinData.NoteDatas[preference.SelectedNote].SelectWithSide(side));
 			var theme = AdeSkinHost.Instance.skinData.ThemeDatas[preference.SelectedTheme];
 			ArcSkinManager.Instance.SetThemeSideSkin(theme.SelectWithSide(side), side);
-			ApplyAppearance(side);
+			ApplyAppearance(side, presetNote: -1);
 			var trackTheme = theme.SelectWithSide(trackSide ?? side);
 			ArcSkinManager.Instance.SetTrackSkin(track ? track : trackTheme.Track.value,
 				trackTheme.TrackExtra.value, trackTheme.CriticalLineExtra.value);
