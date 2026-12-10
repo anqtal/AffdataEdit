@@ -98,6 +98,8 @@ Shader "Arcade/NoteIndirect"
                 if (_NoteSelection > .5) clip(input.tapState.y - .5);
                 float4 tapColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
                 tapColor.a *= input.tapState.x;
+                // groupalpha can exceed 255 as in ArcCreate; clamp only the final alpha.
+                tapColor.a = saturate(tapColor.a);
                 tapColor.rgb *= tapColor.a;
                 return tapColor;
                 #else
@@ -132,6 +134,8 @@ Shader "Arcade/NoteIndirect"
                 // Slide bodies and shadows carry groupalpha in options.y; brackets apply it above.
                 if (mode == 6 || mode == 8) c.a *= n.options.y;
                 if (mode == 6 || mode == 7 || mode == 8) c.a *= SlideVisibility(input.worldZ);
+                // groupalpha can exceed 255 as in ArcCreate; clamp only the final alpha.
+                c.a = saturate(c.a);
                 c.rgb *= c.a;
                 return c;
                 #endif
