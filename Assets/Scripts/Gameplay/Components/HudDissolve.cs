@@ -23,14 +23,11 @@ namespace Affdata.Gameplay.Visuals
         private readonly HashSet<Material> updated = new HashSet<Material>();
         private static readonly int Amount = Shader.PropertyToID("_HudDissolve");
         private Shader spriteShader;
-        private float initialAmount;
         private float amount;
         public bool HasEvents => sweeps.Count != 0;
 
         public void Add(int time, float duration, bool show)
         {
-            // A leading instantaneous command at zero sets the countdown's initial state.
-            if (sweeps.Count == 0 && time == 0 && duration == 0) initialAmount = show ? 0 : 1;
             sweeps.Add(new Sweep { Time = time, Duration = duration, From = ValueAt(time), To = show ? 0 : 1 });
         }
 
@@ -43,7 +40,7 @@ namespace Affdata.Gameplay.Visuals
                 if (sweeps[mid].Time <= time) lo = mid + 1;
                 else hi = mid;
             }
-            return lo == 0 ? initialAmount : sweeps[lo - 1].At(time);
+            return lo == 0 ? 0 : sweeps[lo - 1].At(time);
         }
 
         public void Apply(int time)
@@ -120,7 +117,6 @@ namespace Affdata.Gameplay.Visuals
         public void Clear()
         {
             if (amount != 0) Restore();
-            initialAmount = 0;
             sweeps.Clear();
         }
     }
