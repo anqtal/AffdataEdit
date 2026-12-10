@@ -9,6 +9,7 @@ using Arcade.Compose.Editing;
 using Arcade.Gameplay;
 using Arcade.Gameplay.Chart;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Arcade.Compose
@@ -19,6 +20,7 @@ namespace Arcade.Compose
         {
             public RectTransform Root;
             public ArcTiming Timing;
+            public int Index = -1;
             public TMP_InputField Time, Bpm, Beats;
             public Button Remove;
         }
@@ -150,7 +152,9 @@ namespace Arcade.Compose
             angleY.SetTextWithoutNotify(((lastGroup?.AngleY ?? 0) / 10f).ToString("0.#", CultureInfo.InvariantCulture));
             attributes.SetTextWithoutNotify(lastGroup?.Attributes ?? "");
             if (pendingDelete != lastGroup) { pendingDelete = null; deleteConfirmation.gameObject.SetActive(false); }
-            RefreshTimings();
+            timingFirst = -1;
+            timingLayoutDirty = true;
+            VirtualContent(timingList, loaded ? ArcTimingManager.Instance.GetTiming(lastGroup).Count : 0, TimingPitch);
         }
 
         // Binds only the viewport and overscan rows; event counts were cached on data refresh.
@@ -229,44 +233,94 @@ namespace Arcade.Compose
             Message("Timing 已添加。可撤销。");
         }
 
-        private void RefreshTimings()
+        private const float TimingPitch = ControlHeight + 8;
+        private int timingFirst = -1, timingSlots;
+        private readonly Dictionary<ArcTiming, int> pendingTimingRows = new Dictionary<ArcTiming, int>();
+        private readonly Stack<TimingRow> spareTimingRows = new Stack<TimingRow>();
+
+        private TimingRow CreateTimingRow()
+        {
+            var row = new TimingRow { Root = Instantiate(timingRowTemplate, timingList, false) };
+            row.Root.name = "Timing";
+            row.Time = row.Root.Find("Time").GetComponent<TMP_InputField>();
+            row.Bpm = row.Root.Find("BPM").GetComponent<TMP_InputField>();
+            row.Beats = row.Root.Find("Beats").GetComponent<TMP_InputField>();
+            foreach (var field in new[] { row.Time, row.Bpm, row.Beats })
+            { field.characterLimit = 0; controls.Add(field); labels.Add(field.textComponent); }
+            row.Time.onEndEdit.AddListener(_ => ApplyTiming(row, row.Time));
+            row.Bpm.onEndEdit.AddListener(_ => ApplyTiming(row, row.Bpm));
+            row.Beats.onEndEdit.AddListener(_ => ApplyTiming(row, row.Beats));
+            row.Remove = Quiet(row.Root.Find("Remove").GetComponent<Button>());
+            controls.Add(row.Remove);
+            row.Remove.onClick.AddListener(() =>
+            {
+                if (ArcTimingManager.Instance.GetTiming(lastGroup).Count > 1)
+                    AdeCommandManager.Instance.Add(new RemoveTimingEvent(lastGroup, row.Timing));
+            });
+            timingRows.Add(row);
+            AdeUiTheme.Refresh();
+            return row;
+        }
+
+        private void ScrollTimings()
         {
             var timings = ArcTimingManager.Instance.GetTiming(lastGroup);
-            int count = lastChart == null ? 0 : timings.Count;
-            while (timingRows.Count < count)
+            int slots = VirtualRowCount(timingScroll.viewport.rect.height, TimingPitch, timings.Count);
+            int first = VirtualFirst(timingList.anchoredPosition.y, TimingPitch, timings.Count, slots);
+            if (first == timingFirst && slots == timingSlots) return;
+            bool refresh = timingFirst < 0;
+            timingFirst = first;
+            timingSlots = slots;
+
+            pendingTimingRows.Clear();
+            for (int i = first; i < first + slots; i++) pendingTimingRows.Add(timings[i], i);
+            var selected = EventSystem.current ? EventSystem.current.currentSelectedGameObject : null;
+            foreach (var row in timingRows)
             {
-                var row = new TimingRow();
-                row.Root = Instantiate(timingRowTemplate, timingList, false);
-                row.Root.name = "Timing";
-                row.Root.gameObject.SetActive(true);
-                row.Time = row.Root.Find("Time").GetComponent<TMP_InputField>();
-                row.Bpm = row.Root.Find("BPM").GetComponent<TMP_InputField>();
-                row.Beats = row.Root.Find("Beats").GetComponent<TMP_InputField>();
-                foreach (var field in new[] { row.Time, row.Bpm, row.Beats })
-                { field.characterLimit = 0; controls.Add(field); labels.Add(field.textComponent); }
-                row.Time.onEndEdit.AddListener(_ => ApplyTiming(row, row.Time));
-                row.Bpm.onEndEdit.AddListener(_ => ApplyTiming(row, row.Bpm));
-                row.Beats.onEndEdit.AddListener(_ => ApplyTiming(row, row.Beats));
-                row.Remove = Quiet(row.Root.Find("Remove").GetComponent<Button>());
-                controls.Add(row.Remove);
-                row.Remove.onClick.AddListener(() =>
+                if (row.Timing != null && pendingTimingRows.TryGetValue(row.Timing, out int index))
                 {
-                    if (ArcTimingManager.Instance.GetTiming(lastGroup).Count > 1)
-                        AdeCommandManager.Instance.Add(new RemoveTimingEvent(lastGroup, row.Timing));
-                });
-                timingRows.Add(row);
+                    pendingTimingRows.Remove(row.Timing);
+                    BindTimingRow(row, row.Timing, index, timings.Count, refresh);
+                    continue;
+                }
+                // Keep the selected field bound even when a wheel scroll takes it off screen.
+                if (selected && selected.transform.IsChildOf(row.Root))
+                {
+                    int original = refresh ? timings.IndexOf(row.Timing) : row.Index;
+                    if (original >= 0)
+                    {
+                        BindTimingRow(row, row.Timing, original, timings.Count, refresh);
+                        continue;
+                    }
+                    EventSystem.current.SetSelectedGameObject(null);
+                }
+                spareTimingRows.Push(row);
             }
-            for (int i = 0; i < timingRows.Count; i++)
+            foreach (var entry in pendingTimingRows)
             {
-                var row = timingRows[i]; row.Root.gameObject.SetActive(i < count);
-                if (i >= count) continue;
-                bool sameTiming = row.Timing == timings[i];
-                row.Timing = timings[i];
-                SetTimingFields(row, sameTiming);
-                row.Remove.interactable = count > 1;
-                Style(row.Remove);
+                var row = spareTimingRows.Count > 0 ? spareTimingRows.Pop() : CreateTimingRow();
+                BindTimingRow(row, entry.Key, entry.Value, timings.Count, true);
             }
-            timingLayoutDirty = true;
+            while (spareTimingRows.Count > 0)
+            {
+                var row = spareTimingRows.Pop();
+                row.Root.gameObject.SetActive(false);
+                row.Timing = null;
+                row.Index = -1;
+            }
+        }
+
+        private void BindTimingRow(TimingRow row, ArcTiming timing, int index, int count, bool refresh)
+        {
+            if (row.Index != index) VirtualRow(row.Root, index, TimingPitch);
+            row.Index = index;
+            if (!refresh) return;
+            bool sameTiming = row.Timing == timing;
+            row.Timing = timing;
+            row.Root.gameObject.SetActive(true);
+            SetTimingFields(row, sameTiming);
+            row.Remove.interactable = count > 1;
+            Style(row.Remove);
         }
 
         private void ResizeTimingList()
@@ -280,7 +334,7 @@ namespace Arcade.Compose
             float otherHeight = LayoutUtility.GetPreferredHeight(pages[0])
                 - LayoutUtility.GetPreferredHeight((RectTransform)timingScroll.transform);
             int count = ArcTimingManager.Instance.GetTiming(lastGroup).Count;
-            float contentHeight = Mathf.Max(1, count) * (ControlHeight + 8) - 8;
+            float contentHeight = Mathf.Max(1, count) * TimingPitch - 8;
             Size(timingScroll.transform, -1, Mathf.Min(contentHeight, Mathf.Max(ControlHeight, height - otherHeight)));
             LayoutRebuilder.ForceRebuildLayoutImmediate(pages[0]);
         }

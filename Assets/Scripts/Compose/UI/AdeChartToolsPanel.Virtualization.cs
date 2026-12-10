@@ -50,13 +50,13 @@ namespace Arcade.Compose
                 }
                 ScrollGroups();
             }
+            if (timingScroll && timingScroll.isActiveAndEnabled && lastChart != null) ScrollTimings();
             foreach (var page in controlPages)
                 if (page != null && page.Scroll && page.Scroll.gameObject.activeInHierarchy) ScrollControls(page);
         }
         private void SynchronizeVirtualRows()
         {
             // Runs after wheel easing and the canvas layout pass, before geometry is rendered.
-            // It never rebuilds chart data or touches the Timing/SC/Camera edit fields.
             if (ready && expanded) RefreshVirtualViewport();
         }
     }

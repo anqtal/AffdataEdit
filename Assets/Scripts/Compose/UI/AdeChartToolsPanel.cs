@@ -227,12 +227,22 @@ namespace Arcade.Compose
             Show(Page.Groups);
             ShowGroupTab(0);
             Refresh();
-            int index = ArcTimingManager.Instance.GetTiming(lastGroup).IndexOf(timing);
+            var timings = ArcTimingManager.Instance.GetTiming(lastGroup);
+            int index = timings.IndexOf(timing);
             if (index < 0) return;
             Canvas.ForceUpdateCanvases();
-            timingScroll.verticalNormalizedPosition = timingRows.Count <= 1 ? 1 : 1f - index / (float)(timingRows.Count - 1);
-            UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(timingRows[index].Time.gameObject);
-            timingRows[index].Time.ActivateInputField();
+            ResizeTimingList();
+            timingScroll.StopMovement();
+            float viewportHeight = timingScroll.viewport.rect.height;
+            float offset = Mathf.Clamp(index * TimingPitch - (viewportHeight - ControlHeight) / 2,
+                0, Mathf.Max(0, timingList.rect.height - viewportHeight));
+            timingList.anchoredPosition = new Vector2(timingList.anchoredPosition.x, offset);
+            ScrollTimings();
+            var row = timingRows.Find(item => item.Timing == timing);
+            var events = UnityEngine.EventSystems.EventSystem.current;
+            if (row == null || !events) return;
+            events.SetSelectedGameObject(row.Time.gameObject);
+            row.Time.ActivateInputField();
         }
 
         private void Refresh()
