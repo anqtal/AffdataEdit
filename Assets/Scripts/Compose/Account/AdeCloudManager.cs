@@ -749,6 +749,8 @@ namespace Arcade.Compose
 				Texture2D texture = Loader.LoadTexture2D(trackPath);
 				if (texture != null)
 				{
+					// The track shader scrolls and tiles the texture beyond the sprite's UV range.
+					texture.wrapMode = TextureWrapMode.Repeat;
 					skinObjects.Add(texture);
 					// Match the current track sprite's world size and pivot so the lane geometry is unchanged.
 					Sprite current = skinManager.TrackComponents[0].sprite;
