@@ -61,14 +61,24 @@ namespace Arcade.Compose
 			[JsonProperty("enabledDiffs")] public int[] EnabledDiffs = new int[0];
 			[JsonProperty("rankedDiffs")] public int[] RankedDiffs = new int[0];
 			[JsonProperty("skin")] public CloudSkin Skin;
+			[JsonIgnore] public AppliedSkin ResolvedSkin;
 			[JsonProperty("sfxArctap")] public string[] SfxArctap = new string[0];
 		}
 
 		private sealed class AppliedSkin
 		{
-			public Side Side = Side.Light;
+			public Side ChartSide = Side.Light;
 			public string BackgroundUrl;
-			public string TrackUrl;
+			public string TrackKey;
+			public string TrackUrl => string.IsNullOrEmpty(TrackKey) ? null : $"/v2/game/track-skins/{TrackKey}.png";
+			public bool NeedsPresetTrack => TrackKey == null && BackgroundUrl?.StartsWith("/v2/game/backgrounds/", StringComparison.Ordinal) == true;
+			public Side TrackSide => TrackKey switch
+			{
+				"light" or "rei" or "colorless" => Side.Light,
+				"conflict" or "black" or "vs_conflict" or "finale_conflict" or "nijuusei_conflict"
+					or "arcana" or "tempestissimo" or "pentiment" or "dark_lephon" => Side.Conflict,
+				_ => ChartSide,
+			};
 		}
 
 		public static AdeCloudManager Instance { get; private set; }
@@ -544,6 +554,10 @@ namespace Arcade.Compose
 		private async UniTask OpenDownloadedChart(CloudChart chart, string folder, string staging = null)
 		{
 			SetMessage("");
+			var skin = ResolveSkin(chart);
+			const string trackFile = "CloudTrack.png";
+			if (skin.NeedsPresetTrack && File.Exists(Path.Combine(staging ?? folder, "Arcade", trackFile)))
+				await ResolvePresetTrack(skin);
 			var project = AdeProjectManager.Instance;
 			while (project.IsLoading) await UniTask.NextFrame(CloudToken);
             CloudToken.ThrowIfCancellationRequested();
@@ -551,9 +565,8 @@ namespace Arcade.Compose
 
 			openedCharts[chart.ArchiveId] = chart;
 			string background = Path.Combine(folder, "Arcade", "CloudBackground.jpg");
-			string track = Path.Combine(folder, "Arcade", "CloudTrack.png");
-			ApplySkin(folder, ResolveSkin(chart).Side, File.Exists(background) ? background : null,
-				File.Exists(track) ? track : null);
+			string track = Path.Combine(folder, "Arcade", trackFile);
+			ApplySkin(folder, skin, File.Exists(background) ? background : null, File.Exists(track) ? track : null);
 			listDialog.Close();
 			AdeToast.Instance?.Show((staging == null ? "已打开云端谱面的本地副本：" : "已打开云端谱面：") + chart.Title);
 		}
@@ -594,7 +607,7 @@ namespace Arcade.Compose
 				}
 
 				AppliedSkin skin = ResolveSkin(chart);
-				if (skin.TrackUrl == null && skin.BackgroundUrl != null && skin.BackgroundUrl.StartsWith("/v2/game/backgrounds/", StringComparison.Ordinal))
+				if (skin.NeedsPresetTrack)
 				{
 					SetMessage("正在获取皮肤信息…");
 					await ResolvePresetTrack(skin);
@@ -641,7 +654,8 @@ namespace Arcade.Compose
 		// Mirrors AffdataPlay: the light side when enabled, otherwise the dark (conflict) side.
 		private static AppliedSkin ResolveSkin(CloudChart chart)
 		{
-			var skin = new AppliedSkin();
+			if (chart.ResolvedSkin != null) return chart.ResolvedSkin;
+			var skin = chart.ResolvedSkin = new AppliedSkin();
 			CloudSide side = chart.Skin?.Light;
 			string sideName = "light";
 			if (side == null || !side.Enabled)
@@ -650,11 +664,11 @@ namespace Arcade.Compose
 				sideName = "dark";
 			}
 			if (side == null || !side.Enabled) return skin;
-			skin.Side = sideName == "dark" ? Side.Conflict : Side.Light;
+			skin.ChartSide = sideName == "dark" ? Side.Conflict : Side.Light;
 			if (string.Equals(side.Mode, "custom", StringComparison.OrdinalIgnoreCase))
 			{
 				skin.BackgroundUrl = $"/v2/game/editor/charts/{chart.ArchiveId}/files/bg_{sideName}.jpg";
-				if (!string.IsNullOrWhiteSpace(side.TrackSkin)) skin.TrackUrl = $"/v2/game/track-skins/{side.TrackSkin.Trim()}.png";
+				if (!string.IsNullOrWhiteSpace(side.TrackSkin)) skin.TrackKey = side.TrackSkin.Trim();
 			}
 			else if (!string.IsNullOrWhiteSpace(side.Name))
 			{
@@ -673,7 +687,7 @@ namespace Arcade.Compose
 				try
 				{
 					string track = (string)JObject.Parse(request.downloadHandler.text)[background]?["track"];
-					if (!string.IsNullOrWhiteSpace(track)) skin.TrackUrl = $"/v2/game/track-skins/{track.Trim()}.png";
+					if (!string.IsNullOrWhiteSpace(track)) skin.TrackKey = track.Trim();
 				}
 				catch (Exception error) when (error is JsonException || error is InvalidCastException)
 				{
@@ -715,7 +729,7 @@ namespace Arcade.Compose
 			metadata.WriteTo(path);
 		}
 
-		private void ApplySkin(string folder, Side side, string backgroundPath, string trackPath)
+		private void ApplySkin(string folder, AppliedSkin skin, string backgroundPath, string trackPath)
 		{
 			DestroySkinObjects();
 			Sprite background = null, track = null;
@@ -744,7 +758,7 @@ namespace Arcade.Compose
 					skinObjects.Add(track);
 				}
 			}
-			AdeSkinDialogContent.Instance?.ApplyCloudSkin(side, background, track);
+			AdeSkinDialogContent.Instance?.ApplyCloudSkin(skin.ChartSide, background, track, track ? skin.TrackSide : skin.ChartSide);
 			skinProjectFolder = folder;
 		}
 

@@ -48,9 +48,30 @@ namespace Arcade.Compose
 		private List<int> beatTimings = new List<int>();
 		private List<int> measureTimings = new List<int>();
 		private List<float> verticalXPositions = new List<float>();
-		public IReadOnlyList<float> VerticalXPositions => verticalXPositions;
 		private List<float> verticalYPositions = new List<float>();
-		public IReadOnlyList<float> VerticalYPositions => verticalYPositions;
+		private List<float> widenedXPositions = new List<float>();
+		private List<float> widenedYPositions = new List<float>();
+		// Arcade Alpha's default grid switches state when enwidencamera starts.
+		private static bool Widened => ArcCameraManager.Instance && ArcCameraManager.Instance.EnwidenRatio > 0;
+		internal static float WallHalfWidth => Widened ? 12.75f : 8.5f;
+		internal static float WallHeight => Widened ? 8.25f : 5.5f;
+		public IReadOnlyList<float> VerticalXPositions => Widened ? widenedXPositions : verticalXPositions;
+		public IReadOnlyList<float> VerticalYPositions => Widened ? widenedYPositions : verticalYPositions;
+		internal IReadOnlyList<float> ConfiguredPositions(bool isX) => isX ? verticalXPositions : verticalYPositions;
+
+		private void SetAxisPositions(bool isX, List<float> positions)
+		{
+			if (isX)
+			{
+				verticalXPositions = positions;
+				widenedXPositions = positions.ConvertAll(x => (x - 0.5f) * 1.5f + 0.5f);
+			}
+			else
+			{
+				verticalYPositions = positions;
+				widenedYPositions = positions.ConvertAll(y => y * 1.61f);
+			}
+		}
 
 		private struct VisibleBeatline
 		{
@@ -409,24 +430,24 @@ namespace Arcade.Compose
 						matrix.MultiplyPoint3x4(new Vector3(xEdgePos, line.Position)), line.Width, line.Color,
 						beatlineStyle.sortingLayerName, beatlineStyle.sortingOrder);
 			}
-			float yEdgePos = 5.5f + ArcCameraManager.Instance.EnwidenRatio * 2.745f;
 			if (EnableVertical && AdeCursorManager.Instance.WallPanelEnabled
 				&& (camera.cullingMask & (1 << VerticalPrefab.layer)) != 0)
 			{
 				Matrix4x4 matrix = VerticalPanel.localToWorldMatrix * VerticalPrefab.transform.localToWorldMatrix;
 				Vector3 normal = matrix.MultiplyVector(Vector3.forward);
-				foreach (var t in verticalXPositions)
+				float halfWidth = WallHalfWidth, height = WallHeight;
+				foreach (var t in VerticalXPositions)
 				{
 					float x = ArcAlgorithm.ArcXToWorld(t);
 					renderer.SubmitLine(matrix.MultiplyPoint3x4(new Vector3(x, 0)),
-						matrix.MultiplyPoint3x4(new Vector3(x, yEdgePos)), verticalStyle.startWidth, VerticalXColor,
+						matrix.MultiplyPoint3x4(new Vector3(x, height)), verticalStyle.startWidth, VerticalXColor,
 						verticalStyle.sortingLayerName, verticalStyle.sortingOrder, normal);
 				}
-				foreach (var t in verticalYPositions)
+				foreach (var t in VerticalYPositions)
 				{
 					float y = ArcAlgorithm.ArcYToWorld(t);
-					renderer.SubmitLine(matrix.MultiplyPoint3x4(new Vector3(-xEdgePos, y)),
-						matrix.MultiplyPoint3x4(new Vector3(xEdgePos, y)), verticalStyle.startWidth, VerticalYColor,
+					renderer.SubmitLine(matrix.MultiplyPoint3x4(new Vector3(-halfWidth, y)),
+						matrix.MultiplyPoint3x4(new Vector3(halfWidth, y)), verticalStyle.startWidth, VerticalYColor,
 						verticalStyle.sortingLayerName, verticalStyle.sortingOrder, normal);
 				}
 			}
@@ -469,15 +490,15 @@ namespace Arcade.Compose
 
 		internal Vector2 AttachDragCoordinate(Vector2 coordinate)
 		{
-			float y = EnableVertical ? ClampToGrid(coordinate.y, verticalYPositions) : coordinate.y;
+			float y = EnableVertical ? ClampToGrid(coordinate.y, VerticalYPositions) : coordinate.y;
 			return new Vector2(AttachDragX(coordinate.x), AttachVerticalY(y));
 		}
 
-		private float AttachDragX(float x) => AttachVerticalX(EnableVertical ? ClampToGrid(x, verticalXPositions) : x);
+		private float AttachDragX(float x) => AttachVerticalX(EnableVertical ? ClampToGrid(x, VerticalXPositions) : x);
 
 		internal float AttachDragWorldX(float x) => ArcAlgorithm.ArcXToWorld(AttachDragX(ArcAlgorithm.WorldXToArc(x)));
 
-		private static float ClampToGrid(float value, List<float> lines)
+		private static float ClampToGrid(float value, IReadOnlyList<float> lines)
 		{
 			if (lines.Count == 0) return value;
 			float min = lines[0], max = lines[0];
@@ -489,31 +510,21 @@ namespace Arcade.Compose
 			return Mathf.Clamp(value, min, max);
 		}
 
-		public float AttachVerticalX(float x)
+		public float AttachVerticalX(float x) => AttachVertical(x, VerticalXPositions);
+		public float AttachVerticalY(float y) => AttachVertical(y, VerticalYPositions);
+
+		private float AttachVertical(float value, IReadOnlyList<float> positions)
 		{
-			if (!EnableVertical || !AdeCursorManager.Instance.WallPanelEnabled || !ArcGameplayManager.Instance.IsLoaded) return x;
-			if (verticalXPositions.Count == 0) return x;
-			List<float> deltas = new List<float>();
-			for (int i = 0; i < verticalXPositions.Count; ++i)
+			if (!EnableVertical || !AdeCursorManager.Instance.WallPanelEnabled || !ArcGameplayManager.Instance.IsLoaded) return value;
+			float result = value, closest = 0.3f;
+			for (int i = 0; i < positions.Count; i++)
 			{
-				deltas.Add(Mathf.Abs(verticalXPositions[i] - x));
+				float distance = Mathf.Abs(positions[i] - value);
+				if (distance >= closest) continue;
+				result = positions[i];
+				closest = distance;
 			}
-			int index = deltas.IndexOf(deltas.Min());
-			if (deltas[index] < 0.3f) return verticalXPositions[index];
-			else return x;
-		}
-		public float AttachVerticalY(float y)
-		{
-			if (!EnableVertical || !AdeCursorManager.Instance.WallPanelEnabled || !ArcGameplayManager.Instance.IsLoaded) return y;
-			if (verticalYPositions.Count == 0) return y;
-			List<float> deltas = new List<float>();
-			for (int i = 0; i < verticalYPositions.Count; ++i)
-			{
-				deltas.Add(Mathf.Abs(verticalYPositions[i] - y));
-			}
-			int index = deltas.IndexOf(deltas.Min());
-			if (deltas[index] < 0.3f) return verticalYPositions[index];
-			else return y;
+			return result;
 		}
 		public int AttachScroll(int t, float scroll)
 		{
@@ -630,8 +641,8 @@ namespace Arcade.Compose
 			finally
 			{
 				var defaults = new CustomGrid();
-				verticalXPositions = LoadAxis(ref customGrid.X, defaults.X);
-				verticalYPositions = LoadAxis(ref customGrid.Y, defaults.Y);
+				SetAxisPositions(true, LoadAxis(ref customGrid.X, defaults.X));
+				SetAxisPositions(false, LoadAxis(ref customGrid.Y, defaults.Y));
 				VerticalXInputField.SetTextWithoutNotify(customGrid.X);
 				VerticalYInputField.SetTextWithoutNotify(customGrid.Y);
 			}
@@ -661,16 +672,9 @@ namespace Arcade.Compose
 		{
 			var positions = Parse(text);
 			if (positions == null) return false;
-			if (isX)
-			{
-				verticalXPositions = positions;
-				customGrid.X = text;
-			}
-			else
-			{
-				verticalYPositions = positions;
-				customGrid.Y = text;
-			}
+			SetAxisPositions(isX, positions);
+			if (isX) customGrid.X = text;
+			else customGrid.Y = text;
 			(isX ? VerticalXInputField : VerticalYInputField).SetTextWithoutNotify(text);
 			SaveCustomGrids();
 			return true;

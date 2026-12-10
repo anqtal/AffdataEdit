@@ -613,7 +613,7 @@ namespace Arcade.Compose.Dialog
 		}
 
 		// Applies a cloud chart's side, background and track without changing the saved preference.
-		public void ApplyCloudSkin(Side side, Sprite background, Sprite track)
+		public void ApplyCloudSkin(Side side, Sprite background, Sprite track, Side? trackSide = null)
 		{
 			if (background != null)
 			{
@@ -625,15 +625,12 @@ namespace Arcade.Compose.Dialog
 				ApplyBackground();
 			}
 			ArcSkinManager.Instance.SetNoteSideSkin(AdeSkinHost.Instance.skinData.NoteDatas[preference.SelectedNote].SelectWithSide(side));
-			ArcSkinManager.Instance.SetThemeSideSkin(AdeSkinHost.Instance.skinData.ThemeDatas[preference.SelectedTheme].SelectWithSide(side), side);
+			var theme = AdeSkinHost.Instance.skinData.ThemeDatas[preference.SelectedTheme];
+			ArcSkinManager.Instance.SetThemeSideSkin(theme.SelectWithSide(side), side);
 			ApplyAppearance(side);
-			if (track != null)
-			{
-				foreach (SpriteRenderer trackComponent in ArcSkinManager.Instance.TrackComponents)
-				{
-					trackComponent.sprite = track;
-				}
-			}
+			var trackTheme = theme.SelectWithSide(trackSide ?? side);
+			ArcSkinManager.Instance.SetTrackSkin(track ? track : trackTheme.Track.value,
+				trackTheme.TrackExtra.value, trackTheme.CriticalLineExtra.value);
 		}
 
 		public void SavePreferences()

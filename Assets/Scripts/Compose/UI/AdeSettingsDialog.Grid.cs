@@ -171,7 +171,7 @@ namespace Arcade.Compose
 
         private void UpdateGridSummary(GridAxisEditor axis)
         {
-            var positions = axis.IsX ? AdeGridManager.Instance.VerticalXPositions : AdeGridManager.Instance.VerticalYPositions;
+            var positions = AdeGridManager.Instance.ConfiguredPositions(axis.IsX);
             if (positions == null || positions.Count == 0)
             {
                 axis.Summary.text = "没有网格线";

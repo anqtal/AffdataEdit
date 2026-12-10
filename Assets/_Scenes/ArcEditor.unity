@@ -60933,7 +60933,7 @@ MonoBehaviour:
     TrackExtraLight: {fileID: 21300000, guid: d36b8451545b4b849a79c4c1a43bbc67, type: 3}
     TrackExtraConflict: {fileID: 21300000, guid: f6d35681c5083f044912188cfd64bf73, type: 3}
     CriticalLine: {fileID: 21300000, guid: 2c0f16d8eb16bd746b7f3c8da5c57684, type: 3}
-    CriticalLineExtraLight: {fileID: 21300000, guid: 804393a095a9ed946a83a5565a55cae2, type: 3}
+    CriticalLineExtraLight: {fileID: 21300000, guid: f9b8d28542273d14c9de296ca3c93bfb, type: 3}
     CriticalLineExtraConflict: {fileID: 21300000, guid: 804393a095a9ed946a83a5565a55cae2, type: 3}
     ComboTextColorLight: {r: 0.47058824, g: 0.23529412, b: 0.47058824, a: 0.6862745}
     ComboTextColorConflict: {r: 0.5882353, g: 0.39215687, b: 0.6862745, a: 0.6862745}

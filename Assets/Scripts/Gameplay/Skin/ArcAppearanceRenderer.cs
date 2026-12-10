@@ -45,17 +45,15 @@ namespace Arcade.Gameplay
             string trackId = value?.Track ?? ((int)side == 2 ? "Colorless" : (int)side == 4 ? "Dark Lephon" : null);
             var track = ArcAppearanceCatalog.Find(data.Tracks, trackId);
             Sprite trackSprite = track == null ? basis.Track.value : Load(track.Sprite, basis.Track.value);
-            foreach (var renderer in owner.TrackComponents) renderer.sprite = trackSprite;
             // Extra lanes follow the selected track's actual side, independent of note skins.
             int trackSide = track?.Side ?? (int)side;
             var defaults = AdeSkinHost.Instance.rawDefaultData;
-            foreach (var renderer in owner.TrackExtraComponents)
-                renderer.sprite = track == null ? basis.TrackExtra.value : IsDark(trackSide) ? defaults.TrackExtraConflict : defaults.TrackExtraLight;
             string criticalId = value?.CriticalLine ?? ((int)side == 2 ? "colorless" : null);
             var critical = ArcAppearanceCatalog.Find(data.CriticalLines, criticalId);
+            owner.SetTrackSkin(trackSprite,
+                track == null ? basis.TrackExtra.value : IsDark(trackSide) ? defaults.TrackExtraConflict : defaults.TrackExtraLight,
+                critical == null ? basis.CriticalLineExtra.value : IsDark(trackSide) ? defaults.CriticalLineExtraConflict : defaults.CriticalLineExtraLight);
             foreach (var renderer in owner.CriticalLines) renderer.sprite = critical == null ? basis.CriticalLine.value : Load(critical.Sprite, basis.CriticalLine.value);
-            foreach (var renderer in owner.CriticalLineExtras)
-                renderer.sprite = critical == null ? basis.CriticalLineExtra.value : IsDark(trackSide) ? defaults.CriticalLineExtraConflict : defaults.CriticalLineExtraLight;
             string comboId = value?.Combo ?? ((int)side == 2 ? "colorless" : (int)side == 4 ? "conflict" : null);
             var combo = ArcAppearanceCatalog.Find(data.ComboColors, comboId);
             owner.ComboText.color = combo?.Color ?? basis.ComboTextColor;

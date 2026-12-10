@@ -214,24 +214,19 @@ namespace Arcade.Gameplay
             return tint;
         }
 
+		internal void SetTrackSkin(Sprite track, Sprite extraLane, Sprite extraCriticalLine)
+		{
+			foreach (var renderer in TrackComponents) renderer.sprite = track;
+			foreach (var renderer in TrackExtraComponents) renderer.sprite = extraLane;
+			foreach (var renderer in CriticalLineExtras) renderer.sprite = extraCriticalLine;
+		}
+
         public void SetThemeSideSkin(AdeSkinHost.ThemeSideData themeSideData, Side side = Side.Light)
 		{
             darkShadow = side == Side.Conflict || (int)side == 4;
-			foreach (SpriteRenderer trackComponent in TrackComponents)
-			{
-				trackComponent.sprite = themeSideData.Track.value;
-			}
-			foreach (SpriteRenderer trackExtraComponent in TrackExtraComponents)
-			{
-				trackExtraComponent.sprite = themeSideData.TrackExtra.value;
-			}
 			foreach (SpriteRenderer criticalLine in CriticalLines)
 			{
 				criticalLine.sprite = themeSideData.CriticalLine.value;
-			}
-			foreach (SpriteRenderer criticalLineExtra in CriticalLineExtras)
-			{
-				criticalLineExtra.sprite = themeSideData.CriticalLineExtra.value;
 			}
 			Color ComboTextColor = themeSideData.ComboTextColor;
 			ComboText.color = ComboTextColor;

@@ -338,8 +338,10 @@ namespace Arcade.Compose
 		}
 		private void UpdateWallCursor()
 		{
-			float xEdgePos = 8.5f * (1 + ArcTimingManager.Instance.BeatlineEnwidenRatio * 0.5f);
-			float yEdgePos = 5.5f + ArcCameraManager.Instance.EnwidenRatio * 2.745f;
+			float xEdgePos = AdeGridManager.WallHalfWidth;
+			float yEdgePos = AdeGridManager.WallHeight;
+			WallCollider.transform.localScale = new Vector3(xEdgePos * 2f, yEdgePos, 1);
+			WallCollider.transform.localPosition = new Vector3(0, yEdgePos / 2f, 0);
 			if (dragCursorPoint.HasValue)
 			{
 				Vector3 point = dragCursorPoint.Value;
@@ -353,8 +355,6 @@ namespace Arcade.Compose
 				WallPanelEnabled = shouldRenderWallPanel;
 				return;
 			}
-			WallCollider.gameObject.transform.localScale = new Vector3(xEdgePos * 2f, yEdgePos, 1);
-			WallCollider.gameObject.transform.localPosition = new Vector3(0, yEdgePos / 2f, 0);
 			Ray ray = GameplayCamera.MousePositionToRay();
 			IsWallHit = WallCollider.Raycast(ray, out wallHit, 120);
 			WallEnabled = IsWallHit && shouldRenderWall;
