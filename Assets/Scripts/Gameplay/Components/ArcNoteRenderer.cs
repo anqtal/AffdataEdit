@@ -259,11 +259,12 @@ namespace Arcade.Gameplay
         }
 
         internal void SubmitSlide(Mesh mesh, Matrix4x4 matrix, int mode, Color color, Vector4 slide, Vector4 overlap,
-            Texture texture, string layer, int order, int queue, bool selected, ArcNote note = null)
+            Texture texture, string layer, int order, int queue, bool selected, ArcNote note = null, float alpha = 1)
         {
             if (mesh.vertexCount == 0) return;
             var data = NoteInstance.Create(matrix, mode, selected);
             data.HighColor = color;
+            data.Options.y = alpha;
             data.Slide = slide;
             data.Overlap = overlap;
             Submit(mesh, texture, data, layer, order, queue, note: note);

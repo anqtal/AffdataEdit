@@ -129,6 +129,8 @@ Shader "Arcade/NoteIndirect"
                     else c *= n.highColor;
                     c.a *= n.options.y;
                 }
+                // Slide bodies and shadows carry groupalpha in options.y; brackets apply it above.
+                if (mode == 6 || mode == 8) c.a *= n.options.y;
                 if (mode == 6 || mode == 7 || mode == 8) c.a *= SlideVisibility(input.worldZ);
                 c.rgb *= c.a;
                 return c;

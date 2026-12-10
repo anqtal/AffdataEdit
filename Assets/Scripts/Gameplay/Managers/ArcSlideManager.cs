@@ -296,7 +296,7 @@ namespace Arcade.Gameplay
                 if (!hit) effect.Opacity = game.IsPlaying && !slide.GroupHide() && !slide.NoInput()
                     ? Mathf.Max(0, effect.Opacity - Time.deltaTime / 0.3f) : 0;
                 effect.Object.SetActive(effect.Opacity > 0);
-                effect.Properties.SetFloat("_Opacity", effect.Opacity);
+                effect.Properties.SetFloat("_Opacity", effect.Opacity * slide.GroupAlpha());
                 effect.Properties.SetFloat("_CenterX", center);
                 effect.Properties.SetFloat("_Width", width);
                 effect.Renderer.SetPropertyBlock(effect.Properties);
