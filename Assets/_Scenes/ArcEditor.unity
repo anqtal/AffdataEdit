@@ -5545,6 +5545,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   BackgroundDarkenLayer: {fileID: 1217107841}
+  hudDissolve: {fileID: 9180715011043852310}
   TrackMainRenderers:
   - {fileID: 910698453}
   TrackBorderRenderers:
@@ -87102,6 +87103,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c98b63b4eb4244cb786a5272b935d332, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Arcade::Arcade.Compose.AdeToolbarPointerFocus
+--- !u!114 &9180715011043852310
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1973374768}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9e28d86202fb4d40a024525e50a34bec, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &1973374768
 GameObject:
   m_ObjectHideFlags: 0
@@ -87113,6 +87126,7 @@ GameObject:
   - component: {fileID: 1973374769}
   - component: {fileID: 1973374770}
   - component: {fileID: 1973374771}
+  - component: {fileID: 9180715011043852310}
   m_Layer: 10
   m_Name: InGame
   m_TagString: Untagged
@@ -137725,6 +137739,9 @@ MonoBehaviour:
       m_Image: {fileID: 0}
       m_Color: {r: 1, g: 1, b: 1, a: 1}
     - m_Text: redline
+      m_Image: {fileID: 0}
+      m_Color: {r: 1, g: 1, b: 1, a: 1}
+    - m_Text: huddissolve
       m_Image: {fileID: 0}
       m_Color: {r: 1, g: 1, b: 1, a: 1}
     - m_Text: "\u81EA\u5B9A\u4E49"

@@ -83,7 +83,7 @@ namespace Arcade.Compose.Command
     public static class ChartControlText
     {
         public static readonly string[] SceneTypes = { "trackhide", "trackshow", "trackdisplay", "hidegroup",
-            "enwidencamera", "enwidenlanes", "arcahvdistort", "arcahvdebris", "redline" };
+            "enwidencamera", "enwidenlanes", "arcahvdistort", "arcahvdebris", "redline", "huddissolve" };
         public static readonly string[] CameraTypes = { "l", "qi", "qo", "reset", "s" };
         private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
         public static string Number(float value) => ArcaeaFileFormat.FormatDecimal(value, 1);
@@ -145,7 +145,7 @@ namespace Arcade.Compose.Command
                         { error = type + " 需要两个参数：非负时长、整数值。"; return false; }
                         args[0] = new RawAffFloat { data = duration };
                         int flag = ((RawAffInt)args[1]).data;
-                        if ((type == "hidegroup" || type == "enwidencamera" || type == "enwidenlanes") && flag != 0 && flag != 1)
+                        if ((type == "huddissolve" || type == "hidegroup" || type == "enwidencamera" || type == "enwidenlanes") && flag != 0 && flag != 1)
                         { error = "开关值只能为 0 或 1。"; return false; }
                     }
                 }

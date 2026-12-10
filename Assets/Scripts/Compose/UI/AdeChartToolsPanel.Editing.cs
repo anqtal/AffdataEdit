@@ -450,11 +450,13 @@ namespace Arcade.Compose
             page.Parameters.interactable = !noArgs;
             page.Parameters.transform.parent.gameObject.SetActive(!noArgs);
             page.Hint.text = custom ? "扩展 SC 按原文保存；预览效果取决于当前支持。"
+                : type == "huddissolve" ? "参数：溶解时长（ms）,目标（0 消失 / 1 出现）"
                 : noArgs ? "此类型不需要参数。" : type == "hidegroup" ? "参数：0.00,开关（0 显示 / 1 隐藏）"
                 : type == "enwidencamera" || type == "enwidenlanes" ? "参数：时长（ms）,开关（0 / 1）"
                 : "参数：时长（秒）,整数值";
             if (resetParameters && !custom) page.Parameters.text = noArgs ? "" : type == "hidegroup" ? "0.00,1"
                 : type == "enwidencamera" || type == "enwidenlanes" ? "1000.00,1" : type == "redline" ? "1.00,0"
+                : type == "huddissolve" ? "1000,0"
                 : type == "trackdisplay" ? "0.50,128" : "0.50,255";
         }
 

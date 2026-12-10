@@ -3,6 +3,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
 {
     Properties
     {
+        [HideInInspector] _HudDissolve ("HUD dissolve", Float) = 0
         _MainTex ("Font Atlas", 2D) = "white" {}
         _FaceColor ("Face Color", Color) = (1,1,1,1)
         _OutlineColor ("Outline Color", Color) = (1,1,1,1)
@@ -44,6 +45,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
             #pragma multi_compile __ UNITY_UI_CLIP_RECT
             #pragma multi_compile __ UNITY_UI_ALPHACLIP
             #include "UnityCG.cginc"
+            #include "Assets/Resources/HudDissolve.cginc"
             #include "UnityUI.cginc"
 
             struct VertexInput
@@ -109,7 +111,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
                 #if UNITY_UI_ALPHACLIP
                 clip(color.a - 0.001);
                 #endif
-                return color;
+                return ApplyHudDissolve(color, input.vertex.xy, true);
             }
             ENDCG
         }

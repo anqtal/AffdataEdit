@@ -6,6 +6,7 @@
 Shader "TextMeshPro/Mobile/Distance Field" {
 
 Properties {
+        [HideInInspector] _HudDissolve ("HUD dissolve", Float) = 0
 	_FaceColor          ("Face Color", Color) = (1,1,1,1)
 	_FaceDilate			("Face Dilate", Range(-1,1)) = 0
 
@@ -90,6 +91,7 @@ SubShader {
 		#pragma multi_compile __ UNITY_UI_ALPHACLIP
 
 		#include "UnityCG.cginc"
+            #include "Assets/Resources/HudDissolve.cginc"
 		#include "UnityUI.cginc"
 		#include "TMPro_Properties.cginc"
 
@@ -239,7 +241,7 @@ SubShader {
 			clip(c.a - 0.001);
 			#endif
 
-			return c;
+			return ApplyHudDissolve(c, input.vertex.xy, true);
 		}
 		ENDCG
 	}

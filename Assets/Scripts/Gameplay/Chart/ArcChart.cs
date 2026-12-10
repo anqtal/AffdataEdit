@@ -271,6 +271,7 @@ namespace Arcade.Gameplay.Chart
         ArcahvDebris,
         Redline,
         GroupAlpha,
+        HudDissolve,
 	}
 	public abstract class ArcEvent
 	{
@@ -315,6 +316,10 @@ namespace Arcade.Gameplay.Chart
 				float seconds = RawParams[0] is RawAffFloat number ? number.data : ((RawAffInt)RawParams[0]).data;
 				switch (RawType)
 				{
+                    case "huddissolve" when seconds >= 0 && (argument.data == 0 || argument.data == 1):
+                        Type = SceneControlType.HudDissolve;
+                        Enable = argument.data == 1;
+                        break;
 					case "trackdisplay":
 						Type = SceneControlType.TrackDisplay;
 						TrackDisplayValue = argument.data;

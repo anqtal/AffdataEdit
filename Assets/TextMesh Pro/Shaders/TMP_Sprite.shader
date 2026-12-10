@@ -2,6 +2,7 @@ Shader "TextMeshPro/Sprite"
 {
 	Properties
 	{
+        [HideInInspector] _HudDissolve ("HUD dissolve", Float) = 0
         _MainTex            ("Sprite Texture", 2D) = "white" {}
 		_Color              ("Tint", Color) = (1,1,1,1)
 
@@ -54,6 +55,7 @@ Shader "TextMeshPro/Sprite"
             #pragma target 2.0
 
 			#include "UnityCG.cginc"
+            #include "Assets/Resources/HudDissolve.cginc"
 			#include "UnityUI.cginc"
 
             #pragma multi_compile __ UNITY_UI_CLIP_RECT
@@ -123,7 +125,7 @@ Shader "TextMeshPro/Sprite"
 					clip (color.a - 0.001);
 				#endif
 
-				return color;
+				return ApplyHudDissolve(color, IN.vertex.xy, false);
 			}
 		    ENDCG
 		}

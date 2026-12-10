@@ -17,6 +17,7 @@ public class ArcSceneControlManager : MonoBehaviour
 	{
 		Instance = this;
 	}
+	[SerializeField] private Affdata.Gameplay.Visuals.HudDissolve hudDissolve;
 	public Image BackgroundDarkenLayer;
 	public SpriteRenderer[] TrackMainRenderers;
 	public SpriteRenderer[] TrackBorderRenderers;
@@ -48,12 +49,21 @@ public class ArcSceneControlManager : MonoBehaviour
         // Stable ordering preserves precedence for events at the same timestamp.
         orderedSceneControls.Clear();
         orderedSceneControls.AddRange(sceneControls.OrderBy(sc => sc.Timing));
+        if (hudDissolve)
+        {
+            hudDissolve.Clear();
+            foreach (var sc in orderedSceneControls)
+                if (sc.Type == SceneControlType.HudDissolve)
+                    hudDissolve.Add(sc.Timing, sc.Duration, sc.Enable);
+            hudDissolve.Apply(ArcGameplayManager.Instance.ChartTiming);
+        }
         Revision++;
         LoadArcahvEffects();
 		ResetScene();
 	}
 	public void Clean()
 	{
+        if (hudDissolve) hudDissolve.Clear();
 		ClearArcahvEffects();
 		SceneControls.Clear();
         orderedSceneControls.Clear();
@@ -68,6 +78,7 @@ public class ArcSceneControlManager : MonoBehaviour
 
 	private void Update()
 	{
+		if (hudDissolve && hudDissolve.HasEvents) hudDissolve.Apply(ArcGameplayManager.Instance.ChartTiming);
 		float startLaneOpacity = 1;
 		float laneOpacity = 1;
 		float darkenStart = 0, darkenTarget = 0;

@@ -1,6 +1,7 @@
 Shader "TextMeshPro/Distance Field" {
 
 Properties {
+        [HideInInspector] _HudDissolve ("HUD dissolve", Float) = 0
 	_FaceTex			("Face Texture", 2D) = "white" {}
 	_FaceUVSpeedX		("Face UV Speed X", Range(-5, 5)) = 0.0
 	_FaceUVSpeedY		("Face UV Speed Y", Range(-5, 5)) = 0.0
@@ -123,6 +124,7 @@ SubShader {
 		#pragma multi_compile __ UNITY_UI_ALPHACLIP
 
 		#include "UnityCG.cginc"
+            #include "Assets/Resources/HudDissolve.cginc"
 		#include "UnityUI.cginc"
 		#include "TMPro_Properties.cginc"
 		#include "TMPro.cginc"
@@ -315,7 +317,7 @@ SubShader {
 			clip(faceColor.a - 0.001);
 		    #endif
 
-  		    return faceColor * input.color.a;
+  		    return ApplyHudDissolve(faceColor * input.color.a, input.position.xy, true);
 		}
 		ENDCG
 	}

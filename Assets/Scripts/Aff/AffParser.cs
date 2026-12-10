@@ -366,6 +366,17 @@ namespace Arcade.Aff
 					return null;
 				}
 				if (!Int(args[0], "scenecontrol", "时间", out int timing)) return null;
+                string type = Word(args[1]);
+                if (Same(type, "huddissolve"))
+                {
+                    if (args.Count != 4 || !TryFloat(Value(args[2]), out float duration) || duration < 0
+                        || !TryInt(Value(args[3]), out int target) || (target != 0 && target != 1))
+                    {
+                        Warn(eventLine, eventColumn, "huddissolve 需要非负毫秒时长和目标整数 0（消失）或 1（出现），此事件将被忽略");
+                        return null;
+                    }
+                    type = "huddissolve";
+                }
 				var values = new List<IRawAffValue>(args.Count - 2);
 				for (int i = 2; i < args.Count; i++)
 				{
@@ -374,7 +385,7 @@ namespace Arcade.Aff
 					else if (TryFloat(raw, out float number)) values.Add(new RawAffFloat { data = number });
 					else values.Add(new RawAffWord { data = Word(args[i]) });
 				}
-				return new RawAffSceneControl { Timing = timing, Type = Word(args[1]), Params = values };
+				return new RawAffSceneControl { Timing = timing, Type = type, Params = values };
 			}
 
 			// Play reads every argument as underscore-separated attributes.

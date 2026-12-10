@@ -3,6 +3,7 @@ Shader "AffdataEdit/UI/Hud Palette"
 {
     Properties
     {
+        [HideInInspector] _HudDissolve ("HUD dissolve", Float) = 0
         [PerRendererData] _MainTex ("HUD Artwork", 2D) = "white" {}
         _SurfaceColor ("Surface", Color) = (0.13,0.13,0.13,1)
         _RaisedColor ("Raised Surface", Color) = (0.19,0.19,0.19,1)
@@ -46,6 +47,7 @@ Shader "AffdataEdit/UI/Hud Palette"
             #pragma multi_compile __ UNITY_UI_CLIP_RECT
             #pragma multi_compile __ UNITY_UI_ALPHACLIP
             #include "UnityCG.cginc"
+            #include "Assets/Resources/HudDissolve.cginc"
             #include "UnityUI.cginc"
 
             struct VertexInput
@@ -113,7 +115,7 @@ Shader "AffdataEdit/UI/Hud Palette"
                 #if UNITY_UI_ALPHACLIP
                 clip(color.a - 0.001);
                 #endif
-                return color;
+                return ApplyHudDissolve(color, input.vertex.xy, true);
             }
             ENDCG
         }
