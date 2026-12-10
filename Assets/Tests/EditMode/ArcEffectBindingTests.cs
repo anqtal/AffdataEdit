@@ -54,6 +54,15 @@ public class ArcEffectBindingTests
     [TearDown]
     public void TearDown()
     {
+        // These edit-mode fixtures stay inactive, so Unity need not call
+        // OnDisable/OnDestroy on their synthetic anchors. Remove only the
+        // registry entries owned by this fixture before destroying its objects.
+        if (effects)
+        {
+            var active = (List<ArcLongNoteEffect>)typeof(ArcLongNoteEffect)
+                .GetField("activeEffects", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            active.RemoveAll(effect => effect && effect.transform.IsChildOf(effects.transform));
+        }
         for (int i = owners.Count - 1; i >= 0; i--)
             if (owners[i]) Object.DestroyImmediate(owners[i]);
         for (int i = restore.Count - 1; i >= 0; i--) restore[i]();

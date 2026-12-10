@@ -202,6 +202,10 @@ public class MemoryChartLifecycleTests
         var compose = Inactive<ArcadeComposeManager>(); Singleton(compose);
         compose.GameplayManager = game;
         compose.IsEditorMode = true;
+        // This inactive fixture deliberately bypasses Awake, which normally
+        // supplies the playback state consulted by Update.
+        var fullPlayback = typeof(ArcadeComposeManager).GetProperty("FullPlayback", InstanceFields);
+        fullPlayback.SetValue(compose, compose.gameObject.AddComponent(fullPlayback.PropertyType));
         var input = Inactive<AdeInputManager>(); Singleton(input);
         input.EventSystem = Inactive<UnityEngine.EventSystems.EventSystem>();
         input.Controls = new AdeInputControl();
