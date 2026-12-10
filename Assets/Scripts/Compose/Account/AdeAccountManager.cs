@@ -1,10 +1,10 @@
-#if !AFFDATA_LOCAL_ONLY
 using Arcade.Util.UniTaskHelper;
 using Cysharp.Threading.Tasks;
 using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -35,12 +35,14 @@ namespace Arcade.Compose
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStaticState() => Instance = null;
 
-		public static bool IsLoggedIn => Instance != null && Instance.session != null && Instance.session.ExpiresAt > DateTime.UtcNow;
+		public static bool IsLoggedIn => !AdeStorage.LocalOnly && Instance != null && Instance.session != null && Instance.session.ExpiresAt > DateTime.UtcNow;
 		public static string Token => IsLoggedIn ? Instance.session.Token : null;
 		public static string Username => IsLoggedIn ? Instance.session.Username : null;
 
 		private Session session;
 		private bool loggingIn;
+        private CancellationTokenSource requests;
+        private Transform accountEntry;
 		private AdeDualDialog dialog;
 		private GameObject usernameRow, pinRow;
 		private InputField usernameInput, pinInput;
@@ -68,20 +70,38 @@ namespace Arcade.Compose
 		private void Awake()
 		{
 			Instance = this;
-			LoadSession();
 		}
 
 		private void OnDestroy()
 		{
-			if (Instance == this) Instance = null;
+			requests?.Cancel();
+            requests?.Dispose();
+            if (Instance == this) Instance = null;
 		}
 
 		private void Start()
 		{
 			GameObject rightBar = GameObject.Find(RightBarPath);
-			if (rightBar != null) AdeUiKit.CreateIconButton(rightBar.transform, "Account", "Account", ShowLoginWindow);
+			if (rightBar != null) accountEntry = AdeUiKit.CreateIconButton(rightBar.transform, "Account", "Account", ShowLoginWindow)?.transform.parent;
 			BuildDialog();
-			UpdateView();
+            ApplyLocalMode();
+        }
+
+        internal void ApplyLocalMode()
+        {
+            bool local = AdeStorage.LocalOnly;
+            if (accountEntry) accountEntry.gameObject.SetActive(!local && !AdeSettingsDialog.Instance);
+            if (local)
+            {
+                requests?.Cancel();
+                requests?.Dispose();
+                requests = null;
+                if (dialog && dialog.View.activeSelf) dialog.Close();
+                return;
+            }
+            requests ??= CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+            LoadSession();
+            UpdateView();
 		}
 
 		// Reuse the dialog shell and input controls, but give the account form its own layout.
@@ -182,6 +202,7 @@ namespace Arcade.Compose
 
 		public void ShowLoginWindow()
 		{
+            if (AdeStorage.LocalOnly) return;
 			if (AdeSettingsDialog.Instance && AdeSettingsDialog.Instance.Ready)
 			{
 				AdeSettingsDialog.Instance.Show(AdeSettingsDialog.Page.Account);
@@ -195,7 +216,7 @@ namespace Arcade.Compose
 
 		private void OnPrimary()
 		{
-			if (loggingIn) return;
+			if (AdeStorage.LocalOnly || loggingIn) return;
 			if (IsLoggedIn)
 			{
 				Logout();
@@ -274,7 +295,7 @@ namespace Arcade.Compose
 					request.downloadHandler = new DownloadHandlerBuffer();
 					request.SetRequestHeader("Content-Type", "application/json");
 					request.timeout = 15;
-					await request.SendWithResultAsync(destroyCancellationToken);
+					await request.SendWithResultAsync(requests.Token);
 					loggingIn = false;
 
 					JObject body = null;
@@ -326,4 +347,3 @@ namespace Arcade.Compose
 		}
 	}
 }
-#endif

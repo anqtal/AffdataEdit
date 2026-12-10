@@ -15,16 +15,13 @@ namespace Arcade.Compose
         private readonly List<Image> storageIcons = new List<Image>();
         private readonly List<Button> storageButtons = new List<Button>();
         // Moved after the borrowed audio controls have been mounted.
-        private Transform slowAudioCacheEntry;
+        private Transform slowAudioCacheEntry, cloudChartLocation, accountLocation;
 
         private void BuildStorage()
         {
             AddStorageLocation("编辑器设置", AdeStorage.SettingsPath, true);
-            if (!AdeStorage.LocalOnly)
-            {
-                AddStorageLocation("云端谱面", AdeStorage.CloudChartsFolder, false);
-                AddStorageLocation("账号登录状态", AdeStorage.AccountPath, true);
-            }
+            cloudChartLocation = AddStorageLocation("云端谱面", AdeStorage.CloudChartsFolder, false);
+            accountLocation = AddStorageLocation("账号登录状态", AdeStorage.AccountPath, true);
             slowAudioCacheEntry = AddStorageLocation("慢速播放缓存 · 上限 1 GB", Arcade.Audio.SlowAudioCache.CacheFolder, false, Page.Audio);
         }
 

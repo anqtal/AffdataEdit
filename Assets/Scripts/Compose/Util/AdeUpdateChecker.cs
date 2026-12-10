@@ -4,7 +4,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using Arcade.Compose.Feature;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -16,16 +15,8 @@ namespace Arcade.Compose
 {
     // The startup surface owns presentation; checking requires no editor scene or dialogs.
     // Prompt messages use their first line as the heading and the rest as the explanation.
-    // Only a confirmed newer version blocks startup. Offline checks may be retried or skipped.
     public sealed class AdeUpdateChecker : MonoBehaviour
     {
-#if AFFDATA_LOCAL_ONLY
-        public static bool ShouldCheck => false;
-        public UniTask RunAtStartup(Action<bool, bool, string> display) => UniTask.CompletedTask;
-        public void RetryOrUpdate() { }
-        public void ContinueOrQuit() { }
-#else
-        private static readonly Regex CommitPattern = new Regex("^[0-9a-fA-F]{40}$");
         private static readonly bool Mac = Application.platform == RuntimePlatform.OSXPlayer;
         private static readonly string UpdaterName = Mac ? "AffdataEdit-Updater" : "AffdataEdit-Updater.exe";
         // AffdataEdit_Data on Windows, AffdataEdit.app/Contents on macOS.
@@ -33,12 +24,13 @@ namespace Arcade.Compose
             ? Path.GetDirectoryName(Path.GetDirectoryName(Application.dataPath))
             : Path.GetDirectoryName(Application.dataPath);
 
-        private bool updateRequired, entered, refreshingUpdater;
+        private bool updateAvailable, entered, refreshingUpdater;
+        private Uri updateManifestUri;
+        private AdeReleasePolicy policy;
         private Action<bool, bool, string> showState;
         private bool checking;
 
         public static bool ShouldCheck => !Application.isEditor
-            && File.Exists(Path.Combine(Folder, "build-version.txt"))
             && File.Exists(Path.Combine(Folder, "updater-config.json"));
 
         public async UniTask RunAtStartup(Action<bool, bool, string> display)
@@ -54,21 +46,20 @@ namespace Arcade.Compose
         public void RetryOrUpdate()
         {
             if (checking || entered) return;
-            if (updateRequired) LaunchUpdater().Forget();
+            if (updateAvailable && updateManifestUri != null) LaunchUpdater().Forget();
             else CheckAtStartup().Forget();
         }
 
-        public void ContinueOrQuit()
+        public void ContinueStartup()
         {
             if (checking || entered) return;
-            if (updateRequired) Application.Quit();
-            else Pass();
+            Pass();
         }
 
         private void SetState(bool isChecking, string text)
         {
             checking = isChecking;
-            showState?.Invoke(isChecking, updateRequired, text);
+            showState?.Invoke(isChecking, updateAvailable, text);
         }
 
         private void Pass() => entered = true;
@@ -76,22 +67,22 @@ namespace Arcade.Compose
         private async UniTask CheckAtStartup()
         {
             SetState(true, "正在检查最新版本…");
-            string versionPath = Path.Combine(Folder, "build-version.txt");
             string configPath = Path.Combine(Folder, "updater-config.json");
-            if (!File.Exists(versionPath) || !File.Exists(configPath))
+            policy = policy ?? new AdeReleasePolicy(Folder);
+            try { policy.Load(); }
+            catch (Exception error) when (IsPolicyError(error)) { Debug.Log($"Update metadata unavailable: {error.Message}"); }
+            updateManifestUri = null;
+            if (!File.Exists(configPath))
             {
                 FailCheck();
                 return;
             }
 
-            string currentVersion;
             Uri manifestUri;
             try
             {
-                currentVersion = File.ReadAllText(versionPath).Trim();
                 string url = (string)JObject.Parse(File.ReadAllText(configPath))["manifestUrl"];
-                if (!CommitPattern.IsMatch(currentVersion)
-                    || !Uri.TryCreate(url, UriKind.Absolute, out manifestUri)
+                if (!Uri.TryCreate(url, UriKind.Absolute, out manifestUri)
                     || manifestUri.Scheme != Uri.UriSchemeHttps)
                 {
                     FailCheck();
@@ -106,7 +97,7 @@ namespace Arcade.Compose
                 return;
             }
 
-            string latestVersion;
+            updateManifestUri = manifestUri;
             using (var request = UnityWebRequest.Get(manifestUri.AbsoluteUri))
             {
                 request.timeout = 10;
@@ -121,31 +112,27 @@ namespace Arcade.Compose
                 try
                 {
                     JObject manifest = JObject.Parse(request.downloadHandler.text);
-                    if ((int?)manifest["schema"] != 1) { FailCheck(); return; }
-                    latestVersion = (string)manifest["version"];
+                    updateAvailable = policy.Evaluate(manifest);
                 }
-                catch (Exception error) when (error is JsonException || error is ArgumentException
-                    || error is FormatException || error is InvalidCastException || error is OverflowException)
+                catch (Exception error) when (IsPolicyError(error))
                 {
                     FailCheck();
                     Debug.Log($"Update check skipped: {error.Message}");
                     return;
                 }
             }
-            if (!refreshingUpdater) RefreshUpdater(manifestUri).Forget();
-            if (latestVersion == null || !CommitPattern.IsMatch(latestVersion))
+            if (!updateAvailable)
             {
-                FailCheck();
-                return;
-            }
-            if (string.Equals(currentVersion, latestVersion, StringComparison.OrdinalIgnoreCase))
-            {
+                if (!refreshingUpdater) RefreshUpdater(manifestUri).Forget();
                 Pass();
                 return;
             }
-            updateRequired = true;
-            SetState(false, "发现新版本\n当前版本不是最新版，请先更新。\n点击「立即更新」后会退出，更新完成后自动重新启动。");
+            SetState(false, policy.Prompt);
         }
+
+        private static bool IsPolicyError(Exception error) => error is IOException || error is UnauthorizedAccessException
+            || error is JsonException || error is ArgumentException || error is FormatException
+            || error is InvalidCastException || error is OverflowException;
 
         // Replaces the updater beside AffdataEdit when its manifest lists a different file.
         // Failures only keep the current updater, which can still update AffdataEdit.
@@ -233,13 +220,13 @@ namespace Arcade.Compose
         private async UniTask LaunchUpdater()
         {
             SetState(true, "正在准备更新器…");
-            while (refreshingUpdater) await UniTask.NextFrame(destroyCancellationToken);
+            await RefreshUpdater(updateManifestUri);
             string updater = Path.Combine(Folder, UpdaterName);
             try
             {
                 if (!File.Exists(updater)) throw new FileNotFoundException(updater);
                 if (Mac) Process.Start("/usr/bin/open", $"-a Terminal \"{updater}\"");
-                else Process.Start(new ProcessStartInfo(updater) { UseShellExecute = true, WorkingDirectory = Folder });
+                else Process.Start(new ProcessStartInfo(updater) { UseShellExecute = false, WorkingDirectory = Folder });
                 Application.Quit();
             }
             catch (Exception error) when (error is IOException || error is InvalidOperationException
@@ -252,8 +239,8 @@ namespace Arcade.Compose
 
         private void FailCheck()
         {
+            updateAvailable = false;
             SetState(false, "无法检查更新\n可能是网络不可用或服务器暂时无响应。\n可以重试，或先继续使用当前版本。");
         }
-#endif
     }
 }

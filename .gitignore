@@ -63,12 +63,19 @@ crashlytics-build.properties
 *.zip
 *.ps1
 !/Tools/Build-Windows.ps1
+!/Tools/Release/tests/Prepare-UpdateProbe.ps1
+!/Tools/Release/tests/loopback-cert.ps1
 
 .antlr
 .vscode
 
 # these folder is used when testting or debugging the project
 /Background
+/Scripts/
+/portable.flag
+/Assets/StreamingAssets/Appearance/Themes.json*
+/Assets/StreamingAssets/Appearance/Diamonds/
+/Assets/StreamingAssets/Appearance/Diamonds.meta
 /Skin
 /Arcade
 /settings.json*

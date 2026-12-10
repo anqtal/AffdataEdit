@@ -8,11 +8,28 @@ namespace Arcade.Compose
 {
     public static class AdeStorage
     {
-#if AFFDATA_LOCAL_ONLY
-        internal static bool LocalOnly => true;
-#else
-        internal static bool LocalOnly => false;
-#endif
+        internal static bool LocalOnly { get; set; }
+        internal static bool PortableDefaults { get; set; }
+
+        internal static bool HasLegacyPortableIndexes()
+        {
+            // The 20261208 portable had no marker. Match both shipped private indexes by content.
+            string appearance = Path.Combine(Application.streamingAssetsPath, "Appearance");
+            return MatchesIndex(Path.Combine(appearance, "Themes.json"),
+                "1d7f8bf0ea75721558f9f19ca450df8a4172fd0f98acb6bf723be0261441cf36")
+                && MatchesIndex(Path.Combine(appearance, "Diamonds", "Diamonds.json"),
+                    "66d795860735948d4c3b72be53cc1e7d76b0869ad28977e11f2189cd8dcd4488");
+        }
+
+        private static bool MatchesIndex(string path, string expected)
+        {
+            if (!File.Exists(path)) return false;
+            using (var stream = File.OpenRead(path))
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                return string.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""),
+                    expected, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static string DataFolder
         {
             get

@@ -89,16 +89,18 @@ namespace Arcade.Compose.Scripting.A1
     // One object for every event type, with the field names Arcade-One's scripts assign.
     public class ArcEventLua
     {
-        private readonly ArcEvent live;
+        private readonly ulong epoch = AdeScriptSession.ChartEpoch;
+        private readonly ArcEvent original;
+        private ArcEvent live { get { AdeScriptSession.CheckHandle(epoch); return original; } }
         private bool added;
 
         internal ArcEventLua(ArcEvent e, bool detached)
         {
-            live = e;
+            original = e;
             added = !detached;
         }
 
-        private static AdeScriptSession S => AdeScriptSession.Require();
+        private AdeScriptSession S => AdeScriptSession.Require(epoch);
 
         // A new event is changed in place until it is added; an existing one through the session.
         private ArcEvent Value => added ? S.View(live) : live;

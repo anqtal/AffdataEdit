@@ -45,11 +45,12 @@ namespace Arcade.Gameplay
 			}
 		}
 
-		public void Add(ArcHold hold)
+		public void Add(ArcHold hold) => Insert(Holds.Count, hold);
+		internal void Insert(int index, ArcHold hold)
 		{
 			ArcScoreManager.Invalidate();
 			hold.Instantiate();
-			Holds.Add(hold);
+			Holds.Insert(index, hold);
 		}
 		public void Remove(ArcHold hold)
 		{

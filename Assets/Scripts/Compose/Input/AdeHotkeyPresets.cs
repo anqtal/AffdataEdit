@@ -52,7 +52,7 @@ namespace Arcade.Compose
 
         private sealed class State
         {
-            public string Preset = AdeStorage.LocalOnly ? "New" : "Legacy";
+            public string Preset = AdeStorage.PortableDefaults ? "New" : "Legacy";
             public string CustomBindings;
         }
         private readonly InputActionMap map;

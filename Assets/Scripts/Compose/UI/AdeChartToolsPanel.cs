@@ -100,7 +100,7 @@ namespace Arcade.Compose
                 timingEntry.gameObject.SetActive(true);
                 timingEntry.SetAsFirstSibling();
                 timingEntryButton = timingEntry.GetComponent<Button>();
-                AdeUiKit.SetOnClick(timingEntryButton, () => Toggle(Page.Groups));
+                AdeUiKit.SetOnClick(timingEntryButton, ToggleLastPage);
             }
             ArcGameplayManager.Instance.OnChartLoad.AddListener(OnChartLoad);
             AdeCommandManager.Instance.onCommandExecuted += OnCommand;
@@ -159,6 +159,13 @@ namespace Arcade.Compose
         {
             if (expanded && page == activePage) Collapse();
             else Show(page);
+        }
+
+        // The toolbar entry closes the panel from any page and reopens the page it was closed on.
+        public void ToggleLastPage()
+        {
+            if (expanded) Collapse();
+            else Show(activePage);
         }
 
         public void Show(Page page)

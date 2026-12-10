@@ -50,6 +50,11 @@ public class AdeInstantCreationCancelTests
             game.Chart = new ArcChart(new RawAffChart());
             var compose = Component<ArcadeComposeManager>(); Singleton(compose);
             compose.IsEditorMode = true;
+            // The inactive fixture does not run ArcadeComposeManager.Awake,
+            // which supplies the playback state consulted by normal hotkeys.
+            var fullPlayback = typeof(ArcadeComposeManager).GetProperty("FullPlayback",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            fullPlayback.SetValue(compose, compose.gameObject.AddComponent(fullPlayback.PropertyType));
             var cursor = Component<AdeCursorManager>(); Singleton(cursor);
             cursor.ArcTapCursorRenderer = Component<MeshRenderer>();
             cursor.SfxArcTapCursorRenderer = Component<MeshRenderer>();

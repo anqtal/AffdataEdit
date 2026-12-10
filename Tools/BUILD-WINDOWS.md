@@ -8,6 +8,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "E:\AffdataDev\AffdataEdit-l
 
 脚本自动读取项目需要的 Unity 版本，只同步变更的源码，复用 `E:\AffdataDev\BuildWorkspace` 的 Library 和构建缓存。成功后更新 `C:\AffdataEdit_custom`，保留已有设置、谱面和背景文件。
 
+Windows 只执行一次 `WindowsCiBuild.Build`。普通用户运行独立更新器，从公开的 `windows/latest.json` 下载程序文件。GitHub Actions 在推送 master 时构建，发布器先上传缺少的 SHA-256 文件对象，最后更新 R2 清单；更新器仍单独发布到 `updater/windows`。公开构建和发布均无需本地素材，也不制作普通版 ZIP。
+
+本地用同一份 `BuildWorkspace\Build\Windows` 制作便携包。先准备本地已验证的独立更新器。下面的 PowerShell 命令从已核对的旧包取出更新器，顺序构建和打包，最终只生成 portable ZIP。
+
+```powershell
+Set-Location 'E:\AffdataDev\AffdataEdit-latest'
+$packages = 'E:\AffdataDev\Packages'
+$baseline = Join-Path $packages 'AffdataEdit-Custom-Portable-Windows-x64-20261208-optional.zip'
+$id = Get-Date -Format yyyyMMdd-HHmmss
+$run = New-Item -ItemType Directory -Path "E:\AffdataDev\Temp\AE-unified-$id"
+$updater = Join-Path $run 'AffdataEdit-Updater.exe'
+python -B -c "import pathlib,sys,zipfile; pathlib.Path(sys.argv[2]).write_bytes(zipfile.ZipFile(sys.argv[1]).read('AffdataEdit-Updater.exe'))" $baseline $updater
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Build-Windows.ps1 -BuildOnly -UpdaterPath $updater
+$normal = 'E:\AffdataDev\BuildWorkspace\Build\Windows'
+$portable = Join-Path $packages "AffdataEdit-Portable-Windows-x64-$id.zip"
+python -B -X utf8 Tools/Release/package_windows.py $normal $portable --assets-from $baseline
+```
+
+`-BuildOnly` 将产物留在构建目录；省略时按既有约定更新 `C:\AffdataEdit_custom`。`-UpdaterPath` 把本地校验过的独立更新器放入构建目录。打包脚本从该目录逐文件复制，额外写入空文件 `portable.flag`，并按路径和内容摘要核验旧包中的 286 个外观资源，跳过整个 `Scripts/` 目录。ZIP 不预置 `settings.json`。
+
+部署到 `C:\AffdataEdit_custom` 时，脚本移除该目录已有的 `updater-config.json`，并在复制时排除它。下次启动直接进入编辑器。普通版构建目录和 portable ZIP 继续携带公开更新配置。验证更新时使用 `-BuildOnly` 构建，在独立临时副本中配置测试源并启动播放器，保持正在使用的 custom 原样。
+
 Unity 以 `-batchmode -nographics` 运行，跳过构建时不需要的编辑器图形设备初始化，避免载入编辑器 GUI 材质／资源时的原生崩溃。这不改变 Windows 播放器的图形 API 或频谱渲染设置；C#、Shader 与严格构建检查照常执行。
 
 按已有授权，发布时脚本会直接关闭 `C:\AffdataEdit_custom\AffdataEdit.exe`，不保存；只匹配此完整路径，不影响其他程序。构建失败不会发布旧产物。日志在 `E:\AffdataDev\BuildLogs`。

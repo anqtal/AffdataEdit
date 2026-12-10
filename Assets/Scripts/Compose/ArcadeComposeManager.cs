@@ -49,7 +49,7 @@ namespace Arcade.Compose
             if (!ArcColorCycleCustomized && mask == AllArcColors) return DefaultArcColors;
             return mask == 0 ? DefaultArcColors : mask;
         }
-		public float SpectrumOpacity = AdeStorage.LocalOnly ? 0.55f : 0.5f;
+		public float SpectrumOpacity = AdeStorage.PortableDefaults ? 0.55f : 0.5f;
 		// Spectrum frequency axis: false = linear (default), true = log (sliding bass lines show as curves).
 		public bool SpectrumLogScale = false;
         // Missing in older preferences => false, preserving the existing dB display.
@@ -76,7 +76,7 @@ namespace Arcade.Compose
 	public class SpectrumTuning
 	{
 		// dB mode.
-		public float DbFloor = -60f, DbCeiling = AdeStorage.LocalOnly ? -14f : -20f; // absolute part: these dB map to empty..full
+		public float DbFloor = -60f, DbCeiling = AdeStorage.PortableDefaults ? -14f : -20f; // absolute part: these dB map to empty..full
 		public float DbBandShare = 50f; // % of each band's own (relative) range, the rest absolute
 		public float DbContrast = 1.5f; // S-curve exponent, 1 = none
 		public float DbGate = -72f; // below this level cells fade out
@@ -151,12 +151,6 @@ namespace Arcade.Compose
 			Instance = this;
 			FullPlayback = gameObject.AddComponent<AdeFullPlayback>();
 			gameObject.AddComponent<Feature.AdePreviewExport>();
-#if AFFDATA_LOCAL_ONLY
-			// The shared scene includes toolbar buttons even when their cloud handlers are excluded.
-			Destroy(LeftBarView.Find("Top/CloudSave")?.gameObject);
-			Destroy(LeftBarView.Find("Top/CloudRealtime")?.gameObject);
-			Destroy(RightBarView.Find("Account")?.gameObject);
-#endif
 			Version.text = Application.version;
 			CultureInfo.CurrentCulture = new CultureInfo("zh-Hans");
 		}

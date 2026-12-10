@@ -1,9 +1,9 @@
-#if !AFFDATA_LOCAL_ONLY
 using Arcade.Util.UniTaskHelper;
 using Cysharp.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Linq;
 using System.Security.Cryptography;
 using Arcade.Compose.Dialog;
@@ -86,7 +86,10 @@ namespace Arcade.Compose
 		private Text listStatus;
 		private Transform labelTemplate, buttonRowTemplate;
 		private readonly List<Button> openButtons = new List<Button>();
-		private Image realtimeIcon;
+		private Image realtimeIcon, saveIcon;
+        private CancellationTokenSource requests;
+        private CancellationToken CloudToken => requests?.Token ?? new CancellationToken(true);
+        internal static bool IsCurrentCloudChart => TryGetCurrentArchive(out _);
 		private bool realtime;
 
 		private string skinProjectFolder;
@@ -121,7 +124,9 @@ namespace Arcade.Compose
 
 		private void OnDestroy()
 		{
-			if (Instance == this) Instance = null;
+			requests?.Cancel();
+            requests?.Dispose();
+            if (Instance == this) Instance = null;
 			ReleaseListCovers();
 			DestroySkinObjects();
 		}
@@ -134,15 +139,38 @@ namespace Arcade.Compose
 				Debug.LogWarning("Cloud button template not found");
 				return;
 			}
-			AdeUiKit.CreateIconButton(template.transform.parent, "CloudSave", "CloudUpload", () => Upload(true).Forget());
+			saveIcon = AdeUiKit.CreateIconButton(template.transform.parent, "CloudSave", "CloudUpload", () => Upload(true).Forget());
 			realtimeIcon = AdeUiKit.CreateIconButton(template.transform.parent, "CloudRealtime", "Realtime", ToggleRealtime);
 			UpdateRealtimeLabel();
 			BuildDialogs();
-			AdeUiTheme.Refresh();
+            ApplyLocalMode();
+            AdeUiTheme.Refresh();
+        }
+
+        internal void ApplyLocalMode()
+        {
+            bool online = !AdeStorage.LocalOnly;
+            if (saveIcon) saveIcon.transform.parent.gameObject.SetActive(online);
+            if (realtimeIcon) realtimeIcon.transform.parent.gameObject.SetActive(online);
+            enabled = online;
+            if (online)
+            {
+                requests ??= CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+                syncedChart = null;
+                return;
+            }
+            requests?.Cancel();
+            requests?.Dispose();
+            requests = null;
+            ReleaseListCovers();
+            if (chooserDialog && chooserDialog.View.activeSelf) chooserDialog.Close();
+            if (listDialog && listDialog.View.activeSelf) listDialog.Close();
+            if (updateDialog && updateDialog.View.activeSelf) updateDialog.Close();
 		}
 
 		private void ToggleRealtime()
 		{
+            if (AdeStorage.LocalOnly) return;
 			realtime = !realtime;
 			AdeSettings.SetInt(RealtimePrefsKey, realtime ? 1 : 0);
 			AdeSettings.Save();
@@ -158,7 +186,7 @@ namespace Arcade.Compose
 
 		public void ShowOpenChooser()
 		{
-			if (busy) return;
+			if (AdeStorage.LocalOnly || busy) return;
 			if (chooserDialog == null)
 			{
 				AdeProjectManager.Instance.OpenLocalProject();
@@ -273,6 +301,7 @@ namespace Arcade.Compose
 
 		private async UniTask Upload(bool manual)
 		{
+            if (AdeStorage.LocalOnly) return;
 			ArcGameplayManager gameplay = ArcGameplayManager.Instance;
 			AdeProjectManager project = AdeProjectManager.Instance;
 			if (uploading || (project != null && project.IsLoading))
@@ -351,7 +380,7 @@ namespace Arcade.Compose
 					request.SetRequestHeader("Content-Type", "text/plain; charset=utf-8");
 					request.SetRequestHeader("Authorization", "Bearer " + AdeAccountManager.Token);
 					request.timeout = 30;
-					await request.SendWithResultAsync(destroyCancellationToken);
+					await request.SendWithResultAsync(CloudToken);
 					if (!ReferenceEquals(gameplay.Chart, sourceChart))
 					{
 						if (manual)
@@ -412,7 +441,7 @@ namespace Arcade.Compose
 				SetMessage("正在获取云端谱面…");
 				using (UnityWebRequest request = Get("/v2/game/editor/charts"))
 				{
-					await request.SendWithResultAsync(destroyCancellationToken);
+					await request.SendWithResultAsync(CloudToken);
 					SetBusy(false);
 					if (request.result != UnityWebRequest.Result.Success)
 					{
@@ -438,7 +467,7 @@ namespace Arcade.Compose
 		{
 			using (UnityWebRequest request = Get(url))
 			{
-				await request.SendWithResultAsync(destroyCancellationToken);
+				await request.SendWithResultAsync(CloudToken);
 				string error = null;
 				if (request.result == UnityWebRequest.Result.Success)
 				{
@@ -460,7 +489,7 @@ namespace Arcade.Compose
 
 		private void RequestOpenChart(CloudChart chart)
 		{
-			if (busy) return;
+			if (AdeStorage.LocalOnly || busy) return;
 			string folder = Path.Combine(CloudRoot, chart.ArchiveId.ToString());
 			if (!Directory.Exists(folder))
 			{
@@ -516,7 +545,8 @@ namespace Arcade.Compose
 		{
 			SetMessage("");
 			var project = AdeProjectManager.Instance;
-			while (project.IsLoading) await UniTask.NextFrame(destroyCancellationToken);
+			while (project.IsLoading) await UniTask.NextFrame(CloudToken);
+            CloudToken.ThrowIfCancellationRequested();
 			if (!await project.OpenCloudProjectAsync(folder, staging)) return;
 
 			openedCharts[chart.ArchiveId] = chart;
@@ -638,7 +668,7 @@ namespace Arcade.Compose
 			string background = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(skin.BackgroundUrl.Substring("/v2/game/backgrounds/".Length)));
 			using (UnityWebRequest request = Get("/v2/game/skin"))
 			{
-				await request.SendWithResultAsync(destroyCancellationToken);
+				await request.SendWithResultAsync(CloudToken);
 				if (request.result != UnityWebRequest.Result.Success) return;
 				try
 				{
@@ -728,4 +758,3 @@ namespace Arcade.Compose
 		}
 	}
 }
-#endif

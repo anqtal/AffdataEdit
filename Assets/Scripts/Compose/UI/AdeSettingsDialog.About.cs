@@ -13,8 +13,7 @@ namespace Arcade.Compose
         private void BuildAbout()
         {
             AboutText("AffdataEdit", true);
-            AboutText(AdeStorage.LocalOnly ? $"版本 {Application.version} · 本地便携版\n在本机编辑和预览 AFF 谱面。"
-                : $"版本 {Application.version}\n面向 AffdataPlay 与 AFF 谱面的桌面编辑器，提供谱面编辑、实时预览和 AffdataNet 云端协作。");
+            AboutText($"版本 {Application.version}\n面向 AffdataPlay 与 AFF 谱面的桌面编辑器，提供谱面编辑、实时预览和 AffdataNet 云端协作。");
 
             AboutText("Credits · 开发与致谢", true);
             AboutText("AffdataEdit：anqtal 与项目贡献者。\n感谢所有提供反馈、测试谱面和改进建议的用户。");
@@ -28,7 +27,6 @@ namespace Arcade.Compose
 
             AboutText("许可与资源署名", true);
             AboutText("项目代码主要采用 MIT 许可证。第三方代码、字体、图像和音频保留各自的许可与原作者权利；项目的 MIT 许可证不重新授权这些资源。\n部分游戏视听资源来自 lowiro 及参考项目的原作者，导入与适配不改变其权利归属。完整来源、致谢和许可说明见项目 README。");
-            if (AdeStorage.LocalOnly) return;
             var page = pages[(int)Page.About];
             aboutButtons.Add(MakeButton(page, "项目主页与完整 Credits", () => Application.OpenURL("https://github.com/anqtal/AffdataEdit")));
             aboutButtons.Add(MakeButton(page, "问题反馈", () => Application.OpenURL("https://github.com/anqtal/AffdataEdit/issues")));

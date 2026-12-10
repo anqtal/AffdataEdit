@@ -168,7 +168,7 @@ namespace Arcade.Compose.Editing
 		{
 			if (AdeChartToolsPanel.Instance)
 			{
-				AdeChartToolsPanel.Instance.Toggle(AdeChartToolsPanel.Page.Groups);
+				AdeChartToolsPanel.Instance.ToggleLastPage();
 				return;
 			}
 			View.SetActive(!View.activeSelf);

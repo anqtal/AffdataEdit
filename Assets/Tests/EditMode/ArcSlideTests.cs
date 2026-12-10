@@ -243,8 +243,8 @@ public class ArcSlideTests
         using (var stream = new MemoryStream())
         {
             ArcaeaFileFormat.DumpToStream(stream, raw);
-            string saved = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
-            var again = Parse(saved.Substring(saved.IndexOf("-\n", System.StringComparison.Ordinal) + 2));
+            string saved = Encoding.UTF8.GetString(stream.ToArray());
+            var again = ParseDocument(saved);
             Assert.That(again.error, Is.Empty);
             Assert.That(new ArcChart(again).Taps[1].Width, Is.EqualTo(1.75f));
         }
@@ -717,12 +717,14 @@ public class ArcSlideTests
             Is.EqualTo(expected));
     }
 
-    private static RawAffChart Parse(string body)
+    private static RawAffChart Parse(string body) => ParseDocument("AudioOffset:0\n-\n" + body);
+
+    private static RawAffChart ParseDocument(string document)
     {
         string path = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(path, "AudioOffset:0\n-\n" + body);
+            File.WriteAllText(path, document);
             return ArcaeaFileFormat.ParseFromPath(path);
         }
         finally { File.Delete(path); }
@@ -744,8 +746,7 @@ public class ArcSlideTests
             {
                 ArcaeaFileFormat.DumpToStream(stream, raw);
                 string text = Encoding.UTF8.GetString(stream.ToArray());
-                // Parse adds its own header; retain only serialized body.
-                var again = Parse(text.Substring(text.IndexOf("-\n", System.StringComparison.Ordinal) + 2));
+                var again = ParseDocument(text);
                 Assert.That(again.error, Is.Empty, text);
                 var slide = new ArcChart(again).Slides[0];
                 Assert.That(slide.StartWidth, Is.EqualTo(0.001f));
@@ -796,7 +797,7 @@ public class ArcSlideTests
         {
             ArcaeaFileFormat.DumpToStream(stream, raw);
             string text = Encoding.UTF8.GetString(stream.ToArray());
-            var again = Parse(text.Substring(text.IndexOf("-\n", System.StringComparison.Ordinal) + 2));
+            var again = ParseDocument(text);
             Assert.That(again.error, Is.Empty);
             Assert.That(new ArcChart(again).Slides[0].IsFloor, Is.EqualTo(floor));
         }
@@ -831,7 +832,7 @@ public class ArcSlideTests
         {
             ArcaeaFileFormat.DumpToStream(stream, raw);
             string text = Encoding.UTF8.GetString(stream.ToArray());
-            var parsed = Parse(text.Substring(text.IndexOf("-\n", System.StringComparison.Ordinal) + 2));
+            var parsed = ParseDocument(text);
             Assert.That(parsed.error, Is.Empty, text);
             var slide = new ArcChart(parsed).Slides[0];
             Assert.That(slide.StartCenter, Is.EqualTo(original.StartCenter));

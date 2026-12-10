@@ -999,11 +999,11 @@ namespace Arcade.Compose.Editing
 					}
 				}
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
 				AdeSelectionManager.Instance.SelectNote(note);
-				throw ex;
+				throw;
 			}
             finally
             {
@@ -1088,11 +1088,11 @@ namespace Arcade.Compose.Editing
 					}
 				}
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
 				AdeSelectionManager.Instance.SelectNote(note);
-				throw ex;
+				throw;
 			}
             finally
             {
@@ -1140,11 +1140,11 @@ namespace Arcade.Compose.Editing
 				var newCoordinate = await AdeCursorManager.Instance.SelectCoordinate(note.Timing, Progress.Create(updateStartCoordinate), cancellationToken);
 				updateStartCoordinate(newCoordinate);
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
 				AdeSelectionManager.Instance.SelectNote(note);
-				throw ex;
+				throw;
 			}
 			AdeCommandManager.Instance.Commit();
 			AdeSelectionManager.Instance.SelectNote(note);
@@ -1188,11 +1188,11 @@ namespace Arcade.Compose.Editing
 				var newCoordinate = await AdeCursorManager.Instance.SelectCoordinate(note.EndTiming, Progress.Create(updateEndCoordinate), cancellationToken);
 				updateEndCoordinate(newCoordinate);
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
 				AdeSelectionManager.Instance.SelectNote(note);
-				throw ex;
+				throw;
 			}
 			AdeCommandManager.Instance.Commit();
 			AdeSelectionManager.Instance.SelectNote(note);
@@ -1225,7 +1225,7 @@ namespace Arcade.Compose.Editing
 				UpdateCenter(coordinate);
 				AdeCommandManager.Instance.Commit();
 			}
-			catch (OperationCanceledException)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
 				throw;
@@ -1300,11 +1300,11 @@ namespace Arcade.Compose.Editing
 					}
 				}
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
 				AdeSelectionManager.Instance.SelectNote(note);
-				throw ex;
+				throw;
 			}
 			AdeCommandManager.Instance.Commit();
 			AdeSelectionManager.Instance.SelectNote(note);

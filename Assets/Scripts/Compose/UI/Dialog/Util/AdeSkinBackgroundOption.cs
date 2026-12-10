@@ -1,4 +1,3 @@
-using System;
 using Arcade.Compose.Dialog;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,8 +12,9 @@ namespace Arcade.Compose
 		public string BackgroundName;
 		public bool External;
 		public string PresetName;
-		public Color SelectedColor;
-		public Color UnselectedColor;
+		private Button button;
+		private bool selected;
+		private int themeRevision = -1;
 		private bool cachedPreview;
 		private RectTransform viewport;
 		private readonly Vector3[] corners = new Vector3[4];
@@ -27,8 +27,10 @@ namespace Arcade.Compose
 
 		public void Initialize(string bg, bool external, Sprite image)
 		{
+			button = GetComponent<Button>();
 			BackgroundName = bg;
 			Label.text = bg;
+			ApplyTheme();
 			Preview.sprite = image;
 			Preview.enabled = image;
 			cachedPreview = !image;
@@ -56,6 +58,7 @@ namespace Arcade.Compose
 
 		private void LateUpdate()
 		{
+			if (button && themeRevision != AdeUiTheme.Revision) ApplyTheme();
 			if (!cachedPreview || !AdeSkinHost.Instance || !PreviewDistance(out float distance)) return;
 			Sprite preview = AdeSkinHost.Instance.GetBackgroundPreview(BackgroundName, External, distance > 0, distance);
 			if (Preview.sprite != preview) Preview.sprite = preview;
@@ -88,7 +91,23 @@ namespace Arcade.Compose
 
 		public void SetSelected(bool selected)
 		{
-			Preview.color = selected ? SelectedColor : UnselectedColor;
+			this.selected = selected;
+			ApplyTheme();
+		}
+
+		private void ApplyTheme()
+		{
+			var palette = AdeUiTheme.Current;
+			Label.color = palette.Text;
+			var colors = button.colors;
+			colors.normalColor = selected ? palette.Accent : palette.Border;
+			colors.highlightedColor = Color.Lerp(colors.normalColor, palette.Text, .35f);
+			colors.selectedColor = colors.highlightedColor;
+			colors.pressedColor = Color.Lerp(colors.normalColor, palette.Text, .65f);
+			colors.disabledColor = palette.Border;
+			colors.fadeDuration = 0;
+			button.colors = colors;
+			themeRevision = AdeUiTheme.Revision;
 		}
 	}
 }

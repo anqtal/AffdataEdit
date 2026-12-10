@@ -304,7 +304,10 @@ namespace Arcade.Gameplay
             }
 			if (Chart != null)
 			{
-				foreach (var t in Chart.Arcs)
+				// Visual and audio judgement follows the screen, including an unconfirmed gesture;
+                // the chart itself stays at the last committed revision for saving.
+                bool preview = Compose.Command.AdeCommandManager.Instance?.HasNotePreview == true;
+				foreach (var t in preview && ArcArcManager.Instance ? ArcArcManager.Instance.Arcs : Chart.Arcs)
 				{
 					foreach (var a in t.ArcTaps) { a.Judged = false; }
                     ResetLongNote(t);
@@ -314,8 +317,8 @@ namespace Arcade.Gameplay
 						t.ConvertedVariousSizedArctap.Judged = false;
 					}
 				};
-                foreach (var t in Chart.Holds) ResetLongNote(t);
-				foreach (var t in Chart.Taps) { t.Judged = false; };
+                foreach (var t in preview && ArcHoldNoteManager.Instance ? ArcHoldNoteManager.Instance.Holds : Chart.Holds) ResetLongNote(t);
+				foreach (var t in preview && ArcTapNoteManager.Instance ? ArcTapNoteManager.Instance.Taps : Chart.Taps) { t.Judged = false; };
 			}
             void ResetLongNote(ArcLongNote note)
             {

@@ -16,8 +16,46 @@ namespace Arcade.Compose.Scripting
     {
         public static AdeScriptSession Current { get; private set; }
 
+        internal static ulong ChartEpoch { get; private set; }
+        internal static void EndChart()
+        {
+            ++ChartEpoch;
+            Current?.Discard();
+        }
+
         public static AdeScriptSession Require()
-            => Current ?? throw new ScriptRuntimeException("只能在工具执行时读取或修改谱面。");
+        {
+            var session = Current ?? throw new ScriptRuntimeException("只能在工具执行时读取或修改谱面。");
+            session.EnsureActive();
+            return session;
+        }
+
+        // Lua files stay loaded between charts, and may keep userdata in globals.
+        // Never allow a handle from a previous difficulty to seed a new transaction.
+        internal static void CheckHandle(ulong objectEpoch)
+        {
+            if (objectEpoch != ChartEpoch) throw new ScriptRuntimeException("对象属于之前的谱面。");
+        }
+
+        internal static AdeScriptSession Require(ulong objectEpoch)
+        {
+            CheckHandle(objectEpoch);
+            return Require();
+        }
+
+        private readonly ulong epoch;
+        private readonly ArcChart chart;
+        private readonly AdeCommandManager history;
+        private bool invalidated;
+
+        private void OnExternalCommand(ICommand command, bool undo) => invalidated = true;
+
+        private void EnsureActive()
+        {
+            if (Current != this || epoch != ChartEpoch || chart != ArcGameplayManager.Instance.Chart)
+                throw new OperationCanceledException("谱面已切换，未应用脚本修改。");
+            if (invalidated) throw new ScriptRuntimeException("脚本等待期间谱面已修改，未应用脚本修改。");
+        }
 
         private readonly string name;
         private readonly ArcTimingGroup initialGroup;
@@ -25,6 +63,7 @@ namespace Arcade.Compose.Scripting
         private readonly List<Func<ICommand>> steps = new List<Func<ICommand>>();
         private readonly Dictionary<ArcEvent, ArcEvent> pending = new Dictionary<ArcEvent, ArcEvent>();
         private readonly HashSet<ArcEvent> created = new HashSet<ArcEvent>();
+        private readonly List<ArcArcTap> addedArcTaps = new List<ArcArcTap>();
         private readonly HashSet<ArcEvent> removed = new HashSet<ArcEvent>();
         private readonly Dictionary<ArcTiming, ArcTimingGroup> timingGroups = new Dictionary<ArcTiming, ArcTimingGroup>();
         private readonly List<ArcTimingGroup> newGroups = new List<ArcTimingGroup>();
@@ -35,8 +74,12 @@ namespace Arcade.Compose.Scripting
         private AdeScriptSession(string name)
         {
             this.name = name;
+            epoch = ChartEpoch;
+            chart = ArcGameplayManager.Instance.Chart ?? throw new InvalidOperationException("请先打开谱面。");
+            history = AdeCommandManager.Instance;
             initialGroup = AdeTimingEditor.Instance.currentTimingGroup;
             CurrentGroup = initialGroup;
+            history.onCommandExecuted += OnExternalCommand;
         }
 
         public static AdeScriptSession Begin(string name)
@@ -50,12 +93,20 @@ namespace Arcade.Compose.Scripting
 
         public void Commit()
         {
-            Current = null;
-            if (steps.Count > 0)
+            ICommand[] commands;
+            try
             {
-                var commands = steps.Select(step => step()).ToArray();
-                AdeCommandManager.Instance.Add(new BatchCommand(commands, "外置脚本：" + name));
+                EnsureActive();
+                ValidateTargets();
+                commands = steps.Select(step => step()).ToArray();
             }
+            finally
+            {
+                // Detach before submitting our own batch; never clear a newer session.
+                Discard();
+            }
+            if (commands.Length > 0)
+                history.Add(new BatchCommand(commands, "外置脚本：" + name));
             if (CurrentGroup != initialGroup
                 && (CurrentGroup == null || ArcTimingManager.Instance.timingGroups.Contains(CurrentGroup)))
                 AdeTimingEditor.Instance.SetCurrentTimingGroup(CurrentGroup);
@@ -63,7 +114,53 @@ namespace Arcade.Compose.Scripting
 
         public void Discard()
         {
+            if (history != null) history.onCommandExecuted -= OnExternalCommand;
             if (Current == this) Current = null;
+        }
+
+        private void ValidateTargets()
+        {
+            // A tool can keep an object across invocations or yield while another
+            // operation changes an Arc. Recheck immediately before the first write.
+            var required = new HashSet<ArcEvent>(pending.Keys);
+            required.UnionWith(removed);
+            foreach (var tap in addedArcTaps)
+            {
+                required.Add(tap.Arc);
+                if (!removed.Contains(tap)) EnsureInArc(View(tap.Arc), View(tap).Timing);
+            }
+            required.ExceptWith(created);
+            if (required.Count > 0)
+            {
+                required.ExceptWith(chart.Taps);
+                required.ExceptWith(chart.Holds);
+                required.ExceptWith(chart.Arcs);
+                required.ExceptWith(chart.Timings);
+                required.ExceptWith(chart.Cameras);
+                required.ExceptWith(chart.SceneControl);
+                required.ExceptWith(chart.Slides);
+                if (required.Count > 0)
+                    foreach (var group in chart.TimingGroups.Concat(newGroups)) required.ExceptWith(group.Timings);
+                if (required.Count > 0)
+                    foreach (var arc in chart.Arcs.Concat(created.OfType<ArcArc>()))
+                        required.ExceptWith(arc.ArcTaps);
+                if (required.Count > 0) throw new ScriptRuntimeException("脚本引用的事件已不在谱面中。");
+            }
+
+            var groups = new HashSet<ArcTimingGroup>(attributes.Keys);
+            groups.UnionWith(timingGroups.Values);
+            groups.UnionWith(pending.Values.Concat(created).Where(e => !(e is ArcArcTap)).OfType<IHasTimingGroup>().Select(e => e.TimingGroup));
+            groups.Add(CurrentGroup);
+            groups.Remove(null);
+            groups.ExceptWith(chart.TimingGroups);
+            groups.ExceptWith(newGroups);
+            if (groups.Count > 0) throw new ScriptRuntimeException("脚本引用的时间组已不在谱面中。");
+        }
+
+        private static void EnsureInArc(ArcArc arc, int timing)
+        {
+            if (!arc.ContainsArcTapTiming(timing))
+                throw new ScriptRuntimeException("ArcTap 时间不在 Arc 范围内。");
         }
 
         // ---- Timing groups. Id 0 is the default group (null); new groups follow the chart's.
@@ -179,16 +276,15 @@ namespace Arcade.Compose.Scripting
         public void AddArcTap(ArcArc arc, ArcArcTap tap)
         {
             if (removed.Contains(arc)) throw new ScriptRuntimeException("不能向已删除的 Arc 添加 ArcTap。");
-            var view = View(arc);
-            if (tap.Timing < view.Timing || tap.Timing > view.EndTiming)
-                throw new ScriptRuntimeException("ArcTap 时间不在 Arc 范围内。");
+            EnsureInArc(View(arc), tap.Timing);
+            addedArcTaps.Add(tap);
+            created.Add(tap);
             tap.Arc = arc;
             if (created.Contains(arc))
             {
                 arc.ArcTaps.Add(tap);
                 return;
             }
-            created.Add(tap);
             steps.Add(() => new AddArcTapCommand(arc, tap));
         }
 
@@ -199,7 +295,12 @@ namespace Arcade.Compose.Scripting
             {
                 case ArcArcTap tap:
                     var arc = tap.Arc;
-                    if (arc != null && created.Contains(arc) && !created.Contains(tap)) arc.ArcTaps.Remove(tap);
+                    if (arc != null && created.Contains(arc))
+                    {
+                        // Also covers taps supplied inside a newly cloned Arc.
+                        created.Add(tap);
+                        arc.ArcTaps.Remove(tap);
+                    }
                     else if (arc != null) steps.Add(() => new RemoveArcTapCommand(arc, tap));
                     break;
                 case ArcTiming timing:

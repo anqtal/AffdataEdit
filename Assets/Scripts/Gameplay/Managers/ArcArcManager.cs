@@ -305,10 +305,11 @@ namespace Arcade.Gameplay
 			CalculateArcRelationship();
 		}
 
-		public void Add(ArcArc arc)
+		public void Add(ArcArc arc) => Insert(Arcs.Count, arc);
+		internal void Insert(int index, ArcArc arc)
 		{
 			arc.Instantiate();
-			Arcs.Add(arc);
+			Arcs.Insert(index, arc);
 			CalculateArcRelationship(arc);
 			ArcScoreManager.Invalidate();
 		}

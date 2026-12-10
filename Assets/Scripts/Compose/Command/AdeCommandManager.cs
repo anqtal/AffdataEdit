@@ -56,6 +56,8 @@ namespace Arcade.Compose.Command
 		private LinkedList<ICommand> undo = new LinkedList<ICommand>();
 		private LinkedList<ICommand> redo = new LinkedList<ICommand>();
 		private ICommand preparing = null;
+        private PreparedNoteView preview;
+        internal bool HasNotePreview => preview != null;
         internal const long HistoryMemoryLimitBytes = 128L * 1024 * 1024;
         private readonly Dictionary<ICommand, (long Cost, int References)> memoryCosts = new Dictionary<ICommand, (long, int)>();
         internal long HistoryMemoryBytes { get; private set; }
@@ -66,7 +68,7 @@ namespace Arcade.Compose.Command
         private readonly List<SavePoint> pendingSaves = new List<SavePoint>();
         internal SavePoint CaptureSavePoint()
         {
-            var point = new SavePoint { Position = preparing == null ? editPosition : -1 };
+            var point = new SavePoint { Position = editPosition };
             pendingSaves.Add(point);
             return point;
         }
@@ -176,13 +178,26 @@ namespace Arcade.Compose.Command
 			{
 				throw new Exception("有正在进行的命令，暂时不能准备新命令");
 			}
+			// Render preview notes without publishing their positions or membership to the authored chart.
+			var chart = Gameplay.ArcGameplayManager.Instance?.Chart;
+			preview = chart == null ? null : PreparedNoteView.Begin(chart, command);
 			preparing = command;
-			preparing.Do();
+			try { command.Do(); }
+			catch
+			{
+				// BatchCommand has rolled back successful children; never leave a failed Prepare latched.
+				preview?.Finish(false);
+				preview = null;
+				preparing = null;
+				throw;
+			}
 		}
 		public void Commit()
 		{
 			if (preparing != null)
 			{
+				preview?.Finish(true);
+				preview = null;
 				Debug.Log($"Add: {preparing.Name}");
 				undo.AddLast(preparing);
                 AdvanceEdit();
@@ -194,11 +209,17 @@ namespace Arcade.Compose.Command
 				onCommandExecuted?.Invoke(committed, false);
 			}
 		}
+        internal void CancelIfPreparing(ICommand command)
+        {
+            if (ReferenceEquals(preparing, command)) Cancel();
+        }
 		public void Cancel()
 		{
 			if (preparing != null)
 			{
 				preparing.Undo();
+				preview?.Finish(false);
+				preview = null;
 				preparing = null;
 			}
 		}

@@ -11,7 +11,7 @@ namespace Arcade.Gameplay
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState() => Instance = null;
-        public List<ArcSlide> Slides { get; private set; } = new List<ArcSlide>();
+        public List<ArcSlide> Slides { get; internal set; } = new List<ArcSlide>();
         public Material BodyMaterial { get; private set; }
         public Material ShadowMaterial { get; private set; }
         public Material BracketMaterial { get; private set; }
@@ -108,11 +108,20 @@ namespace Arcade.Gameplay
             Clean(); Slides = slides;
             RebuildGroups();
         }
-        public void Add(ArcSlide slide)
+        public void Add(ArcSlide slide) => Insert(Slides.Count, slide);
+        internal void Insert(int index, ArcSlide slide)
         {
-            Slides.Add(slide);
+            var group = GetGroupSlides(slide.TimingGroup);
+            int groupIndex = group.Count;
+            if (index != Slides.Count)
+            {
+                groupIndex = 0;
+                for (int i = 0; i < index; i++)
+                    if (Slides[i].TimingGroup == slide.TimingGroup) groupIndex++;
+            }
+            Slides.Insert(index, slide);
             slide.Owner = this;
-            GetGroupSlides(slide.TimingGroup).Add(slide);
+            group.Insert(groupIndex, slide);
             RebuildSlideGroup(slide.TimingGroup);
             ResetMembershipCaches();
         }

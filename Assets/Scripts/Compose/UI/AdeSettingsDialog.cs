@@ -27,9 +27,7 @@ namespace Arcade.Compose
         private readonly RectTransform[] pages = new RectTransform[Titles.Length];
         private readonly Button[] navigation = new Button[Titles.Length];
         private readonly Graphic[] icons = new Graphic[Titles.Length];
-        private static readonly Page[] SourcePages = AdeStorage.LocalOnly
-            ? new[] { Page.Audio, Page.Grid, Page.Hotkeys }
-            : new[] { Page.Audio, Page.Grid, Page.Hotkeys, Page.Account };
+        private static readonly Page[] SourcePages = { Page.Audio, Page.Grid, Page.Hotkeys, Page.Account };
         private Toggle darkToggle;
         private readonly List<Image> checks = new List<Image>();
         private readonly AdeDialog[] sources = new AdeDialog[Titles.Length];
@@ -76,15 +74,13 @@ namespace Arcade.Compose
             sources[(int)Page.Grid] = originals.FirstOrDefault(d => d.name == "Grid");
             sources[(int)Page.Audio] = originals.FirstOrDefault(d => d.name == "Sound");
             sources[(int)Page.Hotkeys] = originals.FirstOrDefault(d => d.name == "Hotkeys");
-#if !AFFDATA_LOCAL_ONLY
             sources[(int)Page.Account] = AdeAccountManager.Instance ? AdeAccountManager.Instance.SettingsDialog : null;
-#endif
             if (!settings || !template || SourcePages.Any(p => !sources[(int)p]))
             {
                 foreach (string name in new[] { "Grid", "Volume", "Hotkeys", "Account" })
                 {
                     var entry = compose.RightBarView.Find(name);
-                    if (entry) entry.gameObject.SetActive(true);
+                    if (entry) entry.gameObject.SetActive(name != "Account" || !AdeStorage.LocalOnly);
                 }
                 compose.LeftBarView.Find("Top/SaveMode").gameObject.SetActive(true);
                 return;
@@ -111,6 +107,7 @@ namespace Arcade.Compose
             BuildDisplayDelaySetting();
             BuildPasteTimingSetting(settings.Find("Wraper"));
             BuildTapWidthSetting(settings.Find("Wraper"));
+            BuildLocalModeSetting(settings.Find("Wraper"));
             BuildCoordinatePrecisionSetting(settings.Find("Wraper"));
             BuildArcGroupSelectionSetting(settings.Find("Wraper"));
             BuildContextMenuSetting(settings.Find("Wraper"));
@@ -148,6 +145,27 @@ namespace Arcade.Compose
                     || input.characterValidation == TMP_InputField.CharacterValidation.Integer
                     || input.characterValidation == TMP_InputField.CharacterValidation.Decimal);
             rows.Add(new BorrowedRow { Row = row, Parent = row.parent, Index = row.GetSiblingIndex(), Page = page });
+        }
+
+        private void BuildLocalModeSetting(Transform parent)
+        {
+            var template = ArcadeComposeManager.Instance.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
+            var row = AdeUiKit.CloneRow(template, parent, "LocalMode");
+            row.GetComponentInChildren<TMP_Text>(true).text = "本地模式";
+            var toggle = row.GetComponentInChildren<Toggle>(true);
+            toggle.SetIsOnWithoutNotify(AdeStorage.LocalOnly);
+            toggle.onValueChanged.AddListener(value =>
+            {
+                if (!AdeSettings.SetLocalMode(value)) toggle.SetIsOnWithoutNotify(AdeStorage.LocalOnly);
+                RefreshCloudSettings();
+            });
+        }
+
+        private void RefreshCloudSettings()
+        {
+            navigation[(int)Page.Account].gameObject.SetActive(!AdeStorage.LocalOnly && accountAction);
+            cloudChartLocation.gameObject.SetActive(!AdeStorage.LocalOnly);
+            accountLocation.gameObject.SetActive(!AdeStorage.LocalOnly);
         }
 
         private void BuildTapWidthSetting(Transform parent)
@@ -491,7 +509,7 @@ namespace Arcade.Compose
             BuildContextMenuEditor();
             var accountDialog = (AdeDualDialog)sources[(int)Page.Account];
             if (accountDialog) BuildAccountActions(accountDialog);
-            else navigation[(int)Page.Account].gameObject.SetActive(false);
+            RefreshCloudSettings();
             dialog.OnOpen += Mount;
             dialog.OnClose += Release;
             AdeUiTheme.AddRoot(view);
@@ -519,7 +537,7 @@ namespace Arcade.Compose
         {
             if (!Ready) return;
             if (!dialog) BuildSettings();
-            if (page == Page.Account && !accountAction) page = Page.General;
+            if (page == Page.Account && (!accountAction || AdeStorage.LocalOnly)) page = Page.General;
             if (mounted) Select(page);
             else activePage = page;
             dialog.Open();
@@ -590,9 +608,7 @@ namespace Arcade.Compose
             }
             for (int i = 0; i < pages.Length; i++) pages[i].parent.parent.gameObject.SetActive(i == (int)page);
             sources[(int)page]?.OnOpen?.Invoke();
-#if !AFFDATA_LOCAL_ONLY
             if (page == Page.Account) AdeAccountManager.Instance.PrepareSettingsView();
-#endif
             Style();
             ScrollToTop(page).Forget();
         }

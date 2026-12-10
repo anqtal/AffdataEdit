@@ -146,7 +146,7 @@ namespace Arcade.Compose.Editing
                 if (horizontalGroup) cursor.UpdateDragCursor(timing, anchor);
                 while (IsDragging)
                 {
-                    await UniTask.NextFrame(cancellationToken);
+                    await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
                     if (!IsDragging || !Application.isFocused || Mouse.current == null || ArcGameplayManager.Instance.Chart != sourceChart) return;
                     Vector2 pointer = Mouse.current.position.ReadValue();
                     var ray = camera.ScreenPointToRay(pointer);
@@ -286,7 +286,7 @@ namespace Arcade.Compose.Editing
             {
                 while (IsDragging)
                 {
-                    await UniTask.NextFrame(cancellation.Token);
+                    await UniTask.NextFrame(cancellation.Token, cancelImmediately: true);
                     if (!Application.isFocused || Mouse.current == null || ArcGameplayManager.Instance.Chart != chart) return;
                     bool constrainedPosition = activeMode == DragMode.Position && UsesPositionGrid(note)
                         && AdeGridManager.Instance.EnableVertical;

@@ -13,14 +13,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
-
 from preview_bundle import check_preview_bundle
+from release_policy import release_fields
+from portable_paths import portable_path
 
 
 def main():
+    import boto3
+    from botocore.config import Config
+
     prefix, root, required = sys.argv[1].strip("/"), Path(sys.argv[2]), sys.argv[3]
     base = os.environ["R2_PUBLIC_URL"].rstrip("/")
     if urlparse(base).scheme != "https":
@@ -31,13 +32,43 @@ def main():
         region_name="auto",
         config=Config(max_pool_connections=16),
     )
+    count = publish(client, bucket, prefix, root, required, os.environ["GITHUB_SHA"])
+    print(f"Published {count} files: {base}/{prefix}/latest.json")
+
+
+def publish(client, bucket, prefix, root, required, sha):
+    latest_key = f"{prefix}/latest.json"
+    fields = {}
+    precondition = {}
+    if prefix in ("windows", "macos"):
+        try:
+            previous = client.get_object(Bucket=bucket, Key=latest_key)
+        except client.exceptions.ClientError as error:
+            if error.response["Error"]["Code"] not in ("404", "NoSuchKey", "NotFound"):
+                raise
+            old = None
+            precondition = {"IfNoneMatch": "*"}
+        else:
+            with previous["Body"] as stream:
+                old = json.load(stream)
+            precondition = {"IfMatch": previous["ETag"]}
+        fields = release_fields(sha, old)
+        if (root / "build-version.txt").read_text(encoding="utf-8").strip() != sha:
+            raise ValueError("Build SHA differs from release")
+        (root / "build-release.json").write_text(json.dumps({
+            "version": sha, "versionSequence": fields["versionSequence"],
+        }), encoding="utf-8")
     entries = []
     seen = set()
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root).as_posix()
         # Runtime data belongs to the installation and must never be shipped as an update.
         root_name = relative.split("/", 1)[0].lower()
-        if root_name == "charts" or root_name.startswith(("settings.json", "account.json")):
+        if prefix in ("windows", "macos") and portable_path(relative):
+            raise ValueError("Portable-only path in public build: " + relative)
+        if prefix == "windows" and relative.lower() == "affdataedit-updater.exe":
+            continue  # distributed via updater/windows
+        if root_name in ("charts", "update-state") or root_name.startswith(("settings.json", "account.json")):
             continue
         # Burst writes debug information beside the player that is not shipped.
         if "_DoNotShip" in relative or not path.is_file():
@@ -61,7 +92,7 @@ def main():
             existing = client.head_object(Bucket=bucket, Key=key)
             if existing["ContentLength"] != entry["size"]:
                 raise ValueError(f"Unexpected object size: {key}")
-        except ClientError as error:
+        except client.exceptions.ClientError as error:
             if error.response["Error"]["Code"] not in ("404", "NoSuchKey", "NotFound"):
                 raise
             client.upload_file(str(root / entry["path"]), bucket, key, ExtraArgs={
@@ -77,13 +108,14 @@ def main():
     if required.lower() not in seen:
         raise ValueError(f"{required} missing from {root}")
     manifest = json.dumps({
-        "schema": 1, "version": os.environ["GITHUB_SHA"], "files": entries,
+        "schema": 1, "version": sha, **fields, "files": entries,
     }, ensure_ascii=False, indent=2).encode("utf-8")
     # Publish the pointer last: clients always see one complete build.
-    for key in (f'{prefix}/releases/{os.environ["GITHUB_SHA"]}.json', f"{prefix}/latest.json"):
+    for key in (f"{prefix}/releases/{sha}.json", latest_key):
         client.put_object(Bucket=bucket, Key=key, Body=manifest,
-                          ContentType="application/json", CacheControl="no-store")
-    print(f"Published {len(entries)} files: {base}/{prefix}/latest.json")
+                          ContentType="application/json", CacheControl="no-store",
+                          **(precondition if key == latest_key else {}))
+    return len(entries)
 
 
 if __name__ == "__main__":

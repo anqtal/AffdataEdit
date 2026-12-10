@@ -1264,15 +1264,24 @@ namespace Arcade.Gameplay.Chart
 			ConvertedVariousSizedArctap?.Destroy();
 			ConvertedVariousSizedArctap = null;
 		}
+		internal bool ContainsArcTapTiming(int time) => time >= Math.Min(Timing, EndTiming) && time <= Math.Max(Timing, EndTiming);
+
 		public void AddArcTap(ArcArcTap arctap)
 		{
-			ArcScoreManager.Invalidate();
-			if (arctap.Timing > EndTiming || arctap.Timing < Timing)
-			{
-				throw new ArgumentOutOfRangeException("ArcTap 时间不在 Arc 范围内");
-			}
+			if (!ContainsArcTapTiming(arctap.Timing))
+				throw new ArgumentOutOfRangeException(nameof(arctap), "ArcTap 时间不在 Arc 范围内");
+			InsertArcTap(ArcTaps.Count, arctap);
+		}
+
+		// Undo restores chart input, including an authored out-of-range tap, rather than
+		// validating it as a new edit or silently changing its position in the child list.
+		internal void InsertArcTap(int index, ArcArcTap arctap)
+		{
+			if (index < 0 || index > ArcTaps.Count) throw new ArgumentOutOfRangeException(nameof(index));
+			if (ArcTaps.Contains(arctap)) throw new InvalidOperationException("重复添加同一个 ArcTap");
 			arctap.Instantiate(this);
-			ArcTaps.Add(arctap);
+			ArcTaps.Insert(index, arctap);
+			ArcScoreManager.Invalidate();
 		}
 		public void RemoveArcTap(ArcArcTap arctap)
 		{

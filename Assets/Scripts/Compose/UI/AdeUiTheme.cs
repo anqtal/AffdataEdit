@@ -254,6 +254,8 @@ namespace Arcade.Compose
 
         private void Apply(Graphic graphic)
         {
+            // Skin cards own their label and frame. A user thumbnail can share a UI sprite name.
+            if (graphic.transform.parent && graphic.transform.parent.TryGetComponent<AdeSkinBackgroundOption>(out _)) return;
             // Playback HUD uses its own surface palette.
             if (IsPlaybackHud(graphic)) return;
             if (AdeToast.Instance && (graphic == AdeToast.Instance.Content || graphic == AdeToast.Instance.Background))

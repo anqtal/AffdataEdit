@@ -127,8 +127,10 @@ namespace Arcade.Compose.Operation
 
 		private async UniTask ExecuteCopyOrCut(bool isCut, CancellationToken cancellationToken)
 		{
-			var oldNotes = AdeSelectionManager.Instance.SelectedNotesWithSingleArcTapHosts();
-			AdeSelectionManager.Instance.DeselectAllNotes();
+			var selector = AdeSelectionManager.Instance;
+			var sourceChart = ArcGameplayManager.Instance.Chart;
+			var oldSelection = selector.SelectedNotes.ToArray();
+			var oldNotes = selector.SelectedNotesWithSingleArcTapHosts();
 			if (oldNotes.Length == 0) return;
 			List<ICommand> commands = new List<ICommand>();
 			List<ArcNote> newNotes = new List<ArcNote>();
@@ -168,10 +170,11 @@ namespace Arcade.Compose.Operation
 				}
 				newNotes.Add(newNote as ArcNote);
 			}
-			AdeCommandManager.Instance.Prepare(new BatchCommand(commands.ToArray(), isCut ? "剪切" : "复制"));
-
+			var draft = new BatchCommand(commands.ToArray(), isCut ? "剪切" : "复制");
+			selector.DeselectAllNotes();
 			try
 			{
+				AdeCommandManager.Instance.Prepare(draft);
 				Action<int> updateTiming = (int timing) =>
 				{
 					int beginTiming = newNotes.Min((n) => n.Timing);
@@ -238,15 +241,20 @@ namespace Arcade.Compose.Operation
 						newNotes.Remove(note);
 					}
 					if (commands.Count > 0)
-						AdeCommandManager.Instance.Prepare(new BatchCommand(commands.ToArray(), isCut ? "剪切" : "复制"));
+					{
+						draft = new BatchCommand(commands.ToArray(), isCut ? "剪切" : "复制");
+						AdeCommandManager.Instance.Prepare(draft);
+					}
 					AdeToast.Instance.Show($"已跳过 {skipped.Length} 个超出所在黑线时间范围的 ArcTap"
 						+ (newNotes.Count > 0 ? "，其余音符已粘贴" : "，未粘贴任何音符"));
 				}
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
-				AdeCommandManager.Instance.Cancel();
-				throw ex;
+				AdeCommandManager.Instance.CancelIfPreparing(draft);
+				if (ReferenceEquals(sourceChart, ArcGameplayManager.Instance.Chart))
+					foreach (var selected in oldSelection) selector.SelectNote(selected);
+				throw;
 			}
 			AdeCommandManager.Instance.Commit();
 			if (AdeInputManager.Instance.Inputs.MultipleSelection.IsPressed())

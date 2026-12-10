@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using Arcade.Gameplay.Chart;
 
@@ -34,24 +36,48 @@ namespace Arcade.Compose.Command
 	{
 		public string Name { get; private set; }
 		private readonly ICommand[] commands = null;
+        internal System.Collections.Generic.IReadOnlyList<ICommand> Children => commands;
         long ICommandMemoryCost.EstimatedBytes => 64 + 8L * commands.Length + commands.Sum(CommandMemory.Estimate);
 		public BatchCommand(ICommand[] commands, string description)
 		{
 			this.commands = commands;
 			Name = description;
 		}
-		public void Do()
+		public void Do() => Apply(false);
+		public void Undo() => Apply(true);
+
+		// Only completed children are inverted. A rejected command has not applied its change.
+		private void Apply(bool undo)
 		{
-			foreach (var c in commands)
+			int step = undo ? -1 : 1, start = undo ? commands.Length - 1 : 0;
+			int end = undo ? -1 : commands.Length, i = start;
+			try
 			{
-				c.Do();
+				for (; i != end; i += step)
+				{
+					if (undo) commands[i].Undo();
+					else commands[i].Do();
+				}
 			}
-		}
-		public void Undo()
-		{
-			foreach (var c in commands.Reverse())
+			catch (Exception failure)
 			{
-				c.Undo();
+				List<Exception> failures = null;
+				for (; i != start;)
+				{
+					i -= step;
+					try
+					{
+						if (undo) commands[i].Do();
+						else commands[i].Undo();
+					}
+					catch (Exception rollbackFailure)
+					{
+						(failures ??= new List<Exception> { failure }).Add(rollbackFailure);
+					}
+				}
+				// Surface both errors if an inverse itself is broken; never report a clean rollback.
+				if (failures != null) throw new AggregateException("批量操作恢复失败：" + Name, failures);
+				throw;
 			}
 		}
 	}

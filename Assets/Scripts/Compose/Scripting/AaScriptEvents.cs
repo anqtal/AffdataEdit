@@ -80,10 +80,12 @@ namespace Arcade.Compose.Scripting.Aa
 
     public abstract class LuaEventBase<T> : ILuaEvent where T : ArcEvent
     {
-        protected readonly T live;
-        protected LuaEventBase(T e) { live = e; }
+        private readonly ulong epoch = AdeScriptSession.ChartEpoch;
+        private readonly T original;
+        protected T live { get { AdeScriptSession.CheckHandle(epoch); return original; } }
+        protected LuaEventBase(T e) { original = e; }
 
-        private protected static AdeScriptSession S => AdeScriptSession.Require();
+        private protected AdeScriptSession S => AdeScriptSession.Require(epoch);
         protected T Value => S.View(live);
         protected T Edit() => S.Mutable(live);
 
@@ -411,10 +413,11 @@ namespace Arcade.Compose.Scripting.Aa
 
     public class LuaTimingGroup
     {
+        private readonly ulong epoch = AdeScriptSession.ChartEpoch;
         private readonly ArcTimingGroup group;
         public LuaTimingGroup(ArcTimingGroup group) { this.group = group; }
 
-        private static AdeScriptSession S => AdeScriptSession.Require();
+        private AdeScriptSession S => AdeScriptSession.Require(epoch);
 
         public int ID => S.IdOf(group);
 

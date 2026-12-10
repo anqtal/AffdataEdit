@@ -102,11 +102,12 @@ namespace Arcade.Gameplay
             }
         }
 
-		public void Add(ArcTap tap)
+		public void Add(ArcTap tap) => Insert(Taps.Count, tap);
+		internal void Insert(int index, ArcTap tap)
 		{
 			ArcScoreManager.Invalidate();
 			tap.Instantiate();
-			Taps.Add(tap);
+			Taps.Insert(index, tap);
 			tap.SetupArcTapConnection();
 		}
 		public void Remove(ArcTap tap)

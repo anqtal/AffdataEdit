@@ -378,7 +378,7 @@ namespace Arcade.Compose
 			{
 				while (true)
 				{
-					await UniTask.NextFrame(cancellationToken);
+					await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
 					if (AdeGameplayContentInputHandler.InputActive && IsTrackHit)
 					{
 						progress.Report(AttachedTiming);
@@ -443,7 +443,7 @@ namespace Arcade.Compose
                         AdeTimingEditor.Instance.currentTimingGroup) / -1000f;
 				while (true)
 				{
-					await UniTask.NextFrame(cancellationToken);
+					await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
                     if (fixedWorldPlane) { UpdateTrackCursor(); UpdateWallCursor(); }
 					if (AdeGameplayContentInputHandler.InputActive && IsWallHit)
 					{
@@ -477,7 +477,7 @@ namespace Arcade.Compose
 				{
 					float z = -ArcTimingManager.Instance.CalculatePositionByTiming(timing, timingGroup) / 1000f;
 					UpdateDragCursor(timing, new Vector3(LanePosition.WorldX(0, lane), 0, z));
-					await UniTask.NextFrame(cancellationToken);
+					await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
 					var mouse = Mouse.current;
 					if (!AdeGameplayContentInputHandler.InputActive || mouse == null) continue;
 					var ray = GameplayCamera.ScreenPointToRay(mouse.position.ReadValue());
@@ -524,7 +524,7 @@ namespace Arcade.Compose
 			{
 				while (true)
 				{
-					await UniTask.NextFrame(cancellationToken);
+					await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
 					if (AdeGameplayContentInputHandler.InputActive && IsTrackHit)
 					{
 						progress.Report(AttachedTrack);

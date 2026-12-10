@@ -115,8 +115,9 @@ namespace Arcade.Compose
 		private readonly AdeChartLoadShutter chartLoadShutter = new AdeChartLoadShutter();
 		private FileSystemWatcher watcher = new FileSystemWatcher();
         private readonly object chartFileLock = new object();
-        private string savedChartPath, pendingReloadPath;
+        private string savedChartPath, pendingReloadPath, conflictReviewPath;
         private byte[] savedChartBytes;
+        private bool externalDecisionOpen;
 		private bool audioOverrided = false;
 
 		public string ProjectArcadeFolder
@@ -277,11 +278,13 @@ namespace Arcade.Compose
 			FinishSaves(false);
             if (!loading && !(ArcGameplayManager.Instance && ArcGameplayManager.Instance.Exporting))
             {
-                string path = System.Threading.Interlocked.Exchange(ref pendingReloadPath, null);
-                if (path != null && watcher.EnableRaisingEvents && CurrentProjectFolder != null
+                string forced = System.Threading.Interlocked.Exchange(ref conflictReviewPath, null);
+                string notified = System.Threading.Interlocked.Exchange(ref pendingReloadPath, null);
+                string path = forced ?? notified;
+                if (path != null && (forced != null || watcher.EnableRaisingEvents) && CurrentProjectFolder != null
                     && string.Equals(path, Path.GetFullPath(Path.Combine(CurrentProjectFolder, $"{CurrentDifficulty}.aff")), StringComparison.OrdinalIgnoreCase))
                 {
-                    ReloadChart();
+                    ReloadChartCore(forced != null);
                 }
             }
 			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.Save))
@@ -324,9 +327,9 @@ namespace Arcade.Compose
 
 		private AdeDualDialog unsavedDialog;
 		private Text unsavedHint;
-		private async UniTask<bool> ConfirmTransitionAsync(string action)
+		private async UniTask<bool> ConfirmTransitionAsync(string action, bool forceExternal)
 		{
-			if (!HasUnsavedChart) return true;
+			if (!HasUnsavedChart && !forceExternal) return true;
 			if (!unsavedDialog)
 			{
 				unsavedDialog = AdeUiKit.CloneDialog(AdeDialogManager.Instance.FormTemplate, "UnsavedChartDialog");
@@ -335,10 +338,13 @@ namespace Arcade.Compose
 					AdeBasicSingleDialogContent.Instance.Content.transform, "");
 			}
 			bool externalReload = action == null;
+			string path = externalReload ? Path.GetFullPath(Path.Combine(CurrentProjectFolder, $"{CurrentDifficulty}.aff")) : null;
+			byte[] shown = externalReload ? AdeChartFile.ReadVersion(path) : null;
 			unsavedDialog.LeftButtonText.text = externalReload ? "重新加载" : "保存并继续";
-			unsavedDialog.RightButtonText.text = externalReload ? "保留我的修改" : "不保存";
+			unsavedDialog.RightButtonText.text = externalReload ? (forceExternal ? "保存本地版本" : "保留我的修改") : "不保存";
 			unsavedHint.text = externalReload
-				? "谱面文件已在外部被修改，但这里还有未保存的修改。\n重新加载会放弃这里的修改；保留则下次保存时覆盖外部修改。"
+				? (shown == null ? "谱面文件已在外部删除。" : "谱面文件已在外部修改。")
+					+ "\n重新加载使用磁盘版本；保留本地只针对这一次外部更改。选择时会将版本备份到 Arcade/Conflicts。× 取消。"
 				: $"当前谱面有未保存的修改。\n{action}前要先保存吗？点右上角 × 取消。";
 			unsavedHint.color = AdeUiTheme.Current.Text;
 
@@ -351,18 +357,55 @@ namespace Arcade.Compose
 			unsavedDialog.OnClose += OnClosed;
 			try
 			{
+				externalDecisionOpen = externalReload;
 				unsavedDialog.Open();
 				await closed.Task.AttachExternalCancellation(destroyCancellationToken);
-				if (externalReload) return left == true;
+				if (externalReload)
+				{
+					if (!left.HasValue) return false;
+					byte[] local;
+					var preference = ArcadeComposeManager.Instance.ArcadePreference;
+					using (var buffer = new MemoryStream())
+					{
+						ArcGameplayManager.Instance.Chart.CaptureSerializer(preference.ChartSortMode, preference.LowPrecisionArcAndSlide)(buffer);
+						local = buffer.ToArray();
+					}
+					AdeChartFile.KeepVersion(path, CurrentDifficulty, "local", local);
+					AdeChartFile.KeepVersion(path, CurrentDifficulty, "external", shown);
+					if (left.Value) return true;
+					lock (chartFileLock)
+					{
+						// Keeping our edits is consent for exactly the bytes displayed, never for a later edit.
+						if (!string.Equals(path, savedChartPath, StringComparison.OrdinalIgnoreCase)
+							|| !AdeChartFile.Same(AdeChartFile.ReadVersion(path), shown))
+						{
+							System.Threading.Interlocked.Exchange(ref conflictReviewPath, path);
+							AdeToast.Instance?.Show("磁盘版本再次改变，请重新选择");
+							return false;
+						}
+						savedChartBytes = shown;
+					}
+					if (!AdeCommandManager.Instance.HasUnsavedChanges) AdeCommandManager.Instance.MarkChanged();
+					externalDecisionOpen = false;
+					if (forceExternal) TrySaveProject();
+					return false;
+				}
 				return left.HasValue && (!left.Value || TrySaveProject());
 			}
-			finally { unsavedDialog.OnClose -= OnClosed; }
+			finally { externalDecisionOpen = false; unsavedDialog.OnClose -= OnClosed; }
 		}
 
 		public void CleanProject()
 		{
 			FinishSaves(true);
-			AdeOperationManager.Instance.CancelOngoingOperation();
+			lock (chartFileLock)
+			{
+				savedChartPath = null;
+				savedChartBytes = null;
+				System.Threading.Interlocked.Exchange(ref conflictReviewPath, null);
+				System.Threading.Interlocked.Exchange(ref pendingReloadPath, null);
+			}
+			AdeOperationManager.Instance.EndChartSession();
 			ArcGameplayManager.Instance.Clean();
 			SlowAudioCache.BeginSong(null);
 			if (chartAudio != null)
@@ -398,6 +441,7 @@ namespace Arcade.Compose
 			ArcEffectManager.Instance.CleanSpecialEffectAudios();
 		}
 		public bool IsLoading => loading;
+		internal bool IsReplacingChart { get; private set; }
 		internal string LoadedProjectFolder { get; private set; }
 
 		public void OpenProject()
@@ -406,13 +450,11 @@ namespace Arcade.Compose
 			{
 				return;
 			}
-#if !AFFDATA_LOCAL_ONLY
-			if (AdeCloudManager.Instance != null)
+			if (!AdeStorage.LocalOnly && AdeCloudManager.Instance != null)
 			{
 				AdeCloudManager.Instance.ShowOpenChooser();
 				return;
 			}
-#endif
 			OpenLocalProject();
 		}
 		public void OpenLocalProject()
@@ -451,6 +493,7 @@ namespace Arcade.Compose
 		public void SaveProject() => QueueSave();
 		private bool QueueSave()
 		{
+			if (externalDecisionOpen) return false;
 			var chart = ArcGameplayManager.Instance.Chart;
 			if (CurrentProjectMetadata == null || CurrentProjectFolder == null || chart == null) return false;
 			try
@@ -503,34 +546,26 @@ namespace Arcade.Compose
 		{
 			FinishSaves(true);
 			string path = Path.GetFullPath(Path.Combine(CurrentProjectFolder, $"{CurrentDifficulty}.aff"));
-			WriteChartBytes(bytes, path, null, CurrentDifficulty);
+			try { WriteChartBytes(bytes, path, null, CurrentDifficulty); }
+			catch (AdeChartFile.Conflict conflict)
+			{
+				System.Threading.Interlocked.Exchange(ref conflictReviewPath, conflict.ChartPath);
+				throw;
+			}
 		}
 
 		private void WriteChartBytes(byte[] bytes, string path, string backupFolder, int difficulty)
 		{
-			string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-			try
+			lock (chartFileLock)
 			{
-				File.WriteAllBytes(temporary, bytes);
-				lock (chartFileLock)
-				{
-					if (File.Exists(path))
-					{
-						string backup = backupFolder == null ? null : NewSnapshotPath(backupFolder, difficulty);
-						try { File.Replace(temporary, path, backup); }
-						catch (IOException) when (!File.Exists(path) && File.Exists(backup))
-						{
-							File.Copy(backup, path);
-							throw;
-						}
-					}
-					else File.Move(temporary, path);
-					savedChartPath = path;
-					savedChartBytes = bytes;
-					System.Threading.Interlocked.Exchange(ref pendingReloadPath, null);
-				}
+				if (!string.Equals(savedChartPath, path, StringComparison.OrdinalIgnoreCase))
+					throw new IOException("保存目标与已加载的谱面不一致，未写入文件。");
+				AdeChartFile.WriteChecked(path, difficulty, savedChartBytes, bytes,
+					backupFolder == null ? null : NewSnapshotPath(backupFolder, difficulty));
+				savedChartBytes = bytes;
+				System.Threading.Interlocked.Exchange(ref pendingReloadPath, null);
+				System.Threading.Interlocked.Exchange(ref conflictReviewPath, null);
 			}
-			finally { if (File.Exists(temporary)) File.Delete(temporary); }
 		}
 
 		// Resolve work in request order. Only explicit transitions and shutdown need to wait.
@@ -547,6 +582,11 @@ namespace Arcade.Compose
 					CurrentProjectMetadata.WriteWorkingPosition(ProjectMetadataFilePath, request.Difficulty, request.Timing);
 					saved = true;
 					if (queuedSave == null) AdeToast.Instance.ShowSaved("谱面已保存");
+				}
+				catch (AdeChartFile.Conflict conflict)
+				{
+					System.Threading.Interlocked.Exchange(ref conflictReviewPath, conflict.ChartPath);
+					AdeToast.Instance?.Show("磁盘版本已改变，未覆盖。两个版本已保留在 Arcade/Conflicts。");
 				}
 				catch (Exception ex) { ShowSaveError(ex); }
 				finally { AdeCommandManager.Instance.FinishSave(request.Point, saved); }
@@ -608,14 +648,24 @@ namespace Arcade.Compose
 			}
 		}
 
-		private async UniTask<bool> RunLoadingAsync(string action, Func<bool> load)
+		private async UniTask<bool> RunLoadingAsync(string action, Func<bool> load, bool forceExternal = false)
 		{
 			if (loading) return false;
 			loading = true;
 			try
 			{
 				FinishSaves(true);
-				if (!await ConfirmTransitionAsync(action)) return false;
+				try { if (!await ConfirmTransitionAsync(action, forceExternal)) return false; }
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
+				{
+					ShowSaveError(ex);
+					return false;
+				}
+				// Once leaving is approved, no edit may commit after the dirty/save
+				// decision while the shutter animates. Keep the old history intact
+				// until the target has actually been read and validated.
+				IsReplacingChart = true;
+				AdeOperationManager.Instance.CancelPendingChartWork();
 				await chartLoadShutter.CloseAsync(destroyCancellationToken);
 				try
 				{
@@ -633,16 +683,18 @@ namespace Arcade.Compose
 			}
 			finally
 			{
+				IsReplacingChart = false;
 				chartLoadShutter.Hide();
 				loading = false;
 			}
 		}
 
-		public void ReloadChart()
+		public void ReloadChart() => ReloadChartCore(false);
+		private void ReloadChartCore(bool forceExternal)
 		{
 			if (CurrentProjectMetadata != null)
 				RunLoadingAsync(null, () => LoadDifficulty(CurrentProjectFolder, CurrentDifficulty, false, null,
-					ArcGameplayManager.Instance.AudioTiming)).Forget();
+					ArcGameplayManager.Instance.AudioTiming), forceExternal).Forget();
 		}
 		public void SwitchDifficulty(int difficulty)
 		{
@@ -675,14 +727,14 @@ namespace Arcade.Compose
 			}
 			try
 			{
-				var chart = ReadChart(source, difficulty, createMissingChart);
+				var chart = ReadChart(source, difficulty, createMissingChart, out byte[] sourceBytes);
 				if (chart == null)
 				{
 					if (!ArcGameplayManager.Instance.IsLoaded) SetTutorialMessage("无法加载谱面文件，请修正谱面文件格式后重新打开谱面文件夹");
 					return false;
 				}
 				beginProject?.Invoke(audio);
-				if (!ApplyChart(difficulty, chart, audio, useDifficultyAudio, resumeTiming ?? CurrentProjectMetadata.LastWorkingTiming)) return false;
+				if (!ApplyChart(difficulty, chart, audio, useDifficultyAudio, resumeTiming ?? CurrentProjectMetadata.LastWorkingTiming, sourceBytes)) return false;
 			}
 			finally { if (audio != chartAudio) Destroy(audio); }
 			LoadCover(difficulty);
@@ -877,18 +929,26 @@ namespace Arcade.Compose
 			return null;
 		}
 
-		private static ArcChart ReadChart(string folder, int difficulty, bool createMissingChart)
+		private static ArcChart ReadChart(string folder, int difficulty, bool createMissingChart, out byte[] sourceBytes)
 		{
 			string chartPath = Path.Combine(folder, $"{difficulty}.aff");
-			if (!File.Exists(chartPath))
+			sourceBytes = AdeChartFile.ReadVersion(chartPath);
+			if (sourceBytes == null)
 			{
 				if (!createMissingChart) throw new FileNotFoundException($"找不到谱面文件：{chartPath}", chartPath);
-				File.WriteAllText(chartPath, "AudioOffset:0\n-\ntiming(0,100.00,4.00);");
+				try
+				{
+					using (var file = new FileStream(chartPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+					using (var text = new StreamWriter(file)) text.Write("AudioOffset:0\n-\ntiming(0,100.00,4.00);");
+				}
+				catch (IOException) when (File.Exists(chartPath)) { /* Open the chart that just appeared. */ }
+				sourceBytes = File.ReadAllBytes(chartPath);
 			}
 			Aff.RawAffChart raw = null;
 			try
 			{
-				raw = Aff.ArcaeaFileFormat.ParseFromPath(chartPath);
+				using (var reader = new StreamReader(new MemoryStream(sourceBytes, false), true))
+					raw = Aff.ArcaeaFileFormat.ParseText(reader.ReadToEnd());
 			}
 			catch (Exception Ex)
 			{
@@ -921,17 +981,10 @@ namespace Arcade.Compose
 			return chart;
 		}
 
-		private bool ApplyChart(int difficulty, ArcChart chart, BassClip audio, bool useDifficultyAudio, int resumeTiming)
+		private bool ApplyChart(int difficulty, ArcChart chart, BassClip audio, bool useDifficultyAudio, int resumeTiming, byte[] sourceBytes)
 		{
-			lock (chartFileLock)
-			{
-				savedChartPath = null;
-				savedChartBytes = null;
-			}
-			AdeOperationManager.Instance.CancelOngoingOperation();
-			AdeSelectionManager.Instance.DeselectAllNotes();
+			AdeOperationManager.Instance.EndChartSession();
 			ArcadeComposeManager.Instance.Pause();
-			AdeCommandManager.Instance.Clear();
 
 			float rawBaseBpm = useDifficultyAudio ?
 				CurrentProjectMetadata.Difficulties[difficulty] == null ? 0 : CurrentProjectMetadata.Difficulties[difficulty].BaseBpm :
@@ -941,6 +994,12 @@ namespace Arcade.Compose
 			BaseBpm.text = ArcTimingManager.Instance.BaseBpm.ToString(CultureInfo.InvariantCulture);
 
 			if (!ArcGameplayManager.Instance.Load(chart, audio)) return false;
+			lock (chartFileLock)
+			{
+				savedChartPath = Path.GetFullPath(Path.Combine(CurrentProjectFolder, $"{difficulty}.aff"));
+				savedChartBytes = sourceBytes;
+				System.Threading.Interlocked.Exchange(ref conflictReviewPath, null);
+			}
 			if (chartAudio && chartAudio != audio) Destroy(chartAudio);
 			chartAudio = audio;
 			audioOverrided = useDifficultyAudio;
@@ -1084,7 +1143,7 @@ namespace Arcade.Compose
                     using (var file = File.Open(e.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
                         if (string.Equals(e.FullPath, savedChartPath, StringComparison.OrdinalIgnoreCase)
-                            && MatchesSavedChart(file)) return;
+                            && AdeChartFile.Matches(file, savedChartBytes)) return;
                         System.Threading.Interlocked.Exchange(ref pendingReloadPath, e.FullPath);
                     }
                     return;
@@ -1097,19 +1156,6 @@ namespace Arcade.Compose
             }
 		}
 
-        private bool MatchesSavedChart(Stream file)
-        {
-            if (file.Length != savedChartBytes.Length) return false;
-            var buffer = new byte[8192];
-            int offset = 0, count;
-            while ((count = file.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                if (!buffer.AsSpan(0, count).SequenceEqual(savedChartBytes.AsSpan(offset, count))) return false;
-                offset += count;
-            }
-            return offset == savedChartBytes.Length;
-        }
-
 		public void OnSaveModeClicked()
 		{
 			ArcadeComposeManager.Instance.ArcadePreference.ChartSortMode = ArcadeComposeManager.Instance.ArcadePreference.ChartSortMode == ChartSortMode.Timing ? ChartSortMode.Type : ChartSortMode.Timing;
@@ -1121,8 +1167,19 @@ namespace Arcade.Compose
 			Util.Shell.FileBrowser.OpenExplorer(CurrentProjectFolder);
 		}
 
-		private bool SaveForQuit()
+		internal bool PrepareForLocalMode()
+        {
+            if (IsLoading)
+            {
+                AdeToast.Instance?.Show("请等待谱面切换完成");
+                return false;
+            }
+            return !AdeCloudManager.IsCurrentCloudChart || SaveForQuit();
+        }
+
+        private bool SaveForQuit()
 		{
+			if (externalDecisionOpen) return false;
 			FinishSaves(true);
 			var gameplay = ArcGameplayManager.Instance;
 			if (CurrentProjectMetadata == null || !gameplay || gameplay.Chart == null) return true;

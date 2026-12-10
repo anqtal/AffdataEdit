@@ -91,6 +91,7 @@ namespace Arcade.Compose.Command
 	public class AddArcEventCommand : ICommand, ICommandMemoryCost
 	{
 		private readonly ArcEvent @event = null;
+        internal ArcEvent PreviewTarget => @event;
         long ICommandMemoryCost.EstimatedBytes => 64 + CommandMemory.Estimate(@event);
 		public AddArcEventCommand(ArcEvent note)
 		{
@@ -151,7 +152,9 @@ namespace Arcade.Compose.Command
 	}
 	public class RemoveArcEventCommand : ICommand, ICommandMemoryCost
 	{
+		private int originalIndex = -1;
 		private readonly ArcEvent @event = null;
+        internal ArcEvent PreviewTarget => @event;
         long ICommandMemoryCost.EstimatedBytes => 64 + CommandMemory.Estimate(@event);
 		public RemoveArcEventCommand(ArcEvent note)
 		{
@@ -166,6 +169,11 @@ namespace Arcade.Compose.Command
 		}
 		public void Do()
 		{
+			originalIndex = @event is ArcSlide s ? ArcSlideManager.Instance.Slides.IndexOf(s)
+				: @event is ArcTap t ? ArcTapNoteManager.Instance.Taps.IndexOf(t)
+				: @event is ArcHold h ? ArcHoldNoteManager.Instance.Holds.IndexOf(h)
+				: @event is ArcArc a ? ArcArcManager.Instance.Arcs.IndexOf(a) : -1;
+			if (originalIndex < 0) return;
 			if (@event is ArcNote note)
 			{
 				AdeSelectionManager.Instance.DeselectNote(note);
@@ -193,27 +201,29 @@ namespace Arcade.Compose.Command
 		}
 		public void Undo()
 		{
+			if (originalIndex < 0) return;
 			if (@event is ArcSlide slide)
 			{
-				ArcSlideManager.Instance.Add(slide);
+				ArcSlideManager.Instance.Insert(originalIndex, slide);
 			}
 			else if (@event is ArcTap tap)
 			{
-				ArcTapNoteManager.Instance.Add(tap);
+				ArcTapNoteManager.Instance.Insert(originalIndex, tap);
 			}
 			else if (@event is ArcHold hold)
 			{
-				ArcHoldNoteManager.Instance.Add(hold);
+				ArcHoldNoteManager.Instance.Insert(originalIndex, hold);
 			}
 			else if (@event is ArcArc arc)
 			{
-				ArcArcManager.Instance.Add(arc);
+				ArcArcManager.Instance.Insert(originalIndex, arc);
 			}
 		}
 	}
 	public class EditArcEventCommand : ICommand, ICommandMemoryCost
 	{
 		private readonly ArcEvent note = null;
+        internal ArcEvent PreviewTarget => note;
 		private readonly ArcEvent oldValues, newValues;
         long ICommandMemoryCost.EstimatedBytes => 128 + CommandMemory.Estimate(oldValues) + CommandMemory.Estimate(newValues);
         private readonly bool preservePlaybackJudgement;
@@ -262,6 +272,7 @@ namespace Arcade.Compose.Command
 	public class AddArcTapCommand : ICommand, ICommandMemoryCost
 	{
 		private readonly ArcArc arc;
+        internal ArcArc PreviewHost => arc;
 		private readonly ArcArcTap arctap;
         long ICommandMemoryCost.EstimatedBytes => 64 + CommandMemory.Estimate(arctap);
 		public AddArcTapCommand(ArcArc arc, ArcArcTap arctap)
@@ -288,7 +299,9 @@ namespace Arcade.Compose.Command
 	}
 	public class RemoveArcTapCommand : ICommand, ICommandMemoryCost
 	{
+		private int originalIndex = -1;
 		private readonly ArcArc arc;
+        internal ArcArc PreviewHost => arc;
 		private readonly ArcArcTap arctap;
         long ICommandMemoryCost.EstimatedBytes => 64 + CommandMemory.Estimate(arctap);
 		public RemoveArcTapCommand(ArcArc arc, ArcArcTap arctap)
@@ -305,12 +318,14 @@ namespace Arcade.Compose.Command
 		}
 		public void Do()
 		{
+			originalIndex = arc.ArcTaps.IndexOf(arctap);
+			if (originalIndex < 0) return;
 			AdeSelectionManager.Instance.DeselectNote(arctap);
 			arc.RemoveArcTap(arctap);
 		}
 		public void Undo()
 		{
-			arc.AddArcTap(arctap);
+			if (originalIndex >= 0) arc.InsertArcTap(originalIndex, arctap);
 		}
 	}
 }

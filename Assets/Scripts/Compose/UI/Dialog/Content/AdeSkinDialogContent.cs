@@ -145,13 +145,13 @@ namespace Arcade.Compose.Dialog
             customBackgroundSearch.onEndEdit = new InputField.SubmitEvent();
             customBackgroundSearch.SetTextWithoutNotify("");
             if (customBackgroundSearch.placeholder is Text searchHint) searchHint.text = "搜索背景…";
-            customBackgroundSearch.onValueChanged.AddListener(UpdateBackgroundFilterResult);
+            customBackgroundSearch.onValueChanged.AddListener(pattern => UpdateBackgroundFilterResult(pattern, true));
             StyleBackgroundSearch(BackgroundSearchInput);
             StyleBackgroundSearch(customBackgroundSearch);
             SideDropdown.onValueChanged.AddListener(SelectSide);
 			NoteDropdown.onValueChanged.AddListener(SelectNote);
 			ThemeDropdown.onValueChanged.AddListener(SelectTheme);
-			BackgroundSearchInput.onValueChanged.AddListener(UpdateBackgroundFilterResult);
+			BackgroundSearchInput.onValueChanged.AddListener(pattern => UpdateBackgroundFilterResult(pattern, false));
 			LoadPreferences();
 			SideDropdown.transform.parent.Find("Label").GetComponent<Text>().text = "主题";
 			SideDropdown.ClearOptions();
@@ -222,7 +222,7 @@ namespace Arcade.Compose.Dialog
 				LoadPresetBackgroundOptions();
 			}
 			CurrentBackgroundOption?.SetSelected(true);
-			UpdateBackgroundFilterResult(preference.Customize ? customBackgroundSearch.text : BackgroundSearchInput.text);
+			UpdateBackgroundFilterResult(preference.Customize ? customBackgroundSearch.text : BackgroundSearchInput.text, preference.Customize);
 		}
 
 		private void LoadPresetBackgroundOptions()
@@ -381,7 +381,6 @@ namespace Arcade.Compose.Dialog
 			}
 			VerifySkinOptions();
 			Initialize();
-			UpdateBackgroundFilterResult(custom ? customBackgroundSearch.text : BackgroundSearchInput.text);
 			SavePreferences();
 		}
 
@@ -544,21 +543,27 @@ namespace Arcade.Compose.Dialog
 
 		public void ReloadBackgroundFolder()
 		{
-			BackgroundSearchInput.text = "";
 			CurrentBackgroundOption?.SetSelected(false);
 			AdeSkinHost.Instance.LoadExternalBackground();
-			if (ExternalBackgroundButtons != null) LoadExternalBackgroundOptions();
+			if (ExternalBackgroundButtons != null)
+			{
+				LoadExternalBackgroundOptions();
+				UpdateBackgroundFilterResult(customBackgroundSearch.text, true);
+			}
 			VerifyExternalBackgroundOptions();
 			Initialize();
 		}
 
 		public void ReloadSkinFolder()
 		{
-			BackgroundSearchInput.text = "";
 			CurrentBackgroundOption?.SetSelected(false);
 			AdeSkinHost.Instance.LoadSkinDatas();
 			LoadSkinOptions();
-			if (InternalBackgroundButtons != null) LoadPresetBackgroundOptions();
+			if (InternalBackgroundButtons != null)
+			{
+				LoadPresetBackgroundOptions();
+				UpdateBackgroundFilterResult(BackgroundSearchInput.text, false);
+			}
 			VerifySkinOptions();
 			Initialize();
 		}
@@ -566,6 +571,7 @@ namespace Arcade.Compose.Dialog
 		public void OnClose()
 		{
 			BackgroundSearchInput.text = "";
+			if (customBackgroundSearch) customBackgroundSearch.text = "";
 		}
 
 		private AdeSkinBackgroundOption CurrentBackgroundOption
@@ -641,8 +647,10 @@ namespace Arcade.Compose.Dialog
 			Debug.Log("saved skin setting when exit");
 		}
 
-		public void UpdateBackgroundFilterResult(string pattern)
+		private void UpdateBackgroundFilterResult(string pattern, bool custom)
 		{
+			var buttons = custom ? ExternalBackgroundButtons : InternalBackgroundButtons;
+			if (buttons == null) return;
 			bool isClear = string.IsNullOrWhiteSpace(pattern);
 			bool isRegexPattern = pattern.Contains("*") || pattern.Contains("?") || (pattern.Contains("[") && pattern.Contains("]"));
 			Regex regex = null;
@@ -663,22 +671,17 @@ namespace Arcade.Compose.Dialog
 					regex = null;
 				}
 			}
-			int ApplyFilter(Dictionary<string, AdeSkinBackgroundOption> buttons)
+			int matched = 0;
+			foreach (var entry in buttons)
 			{
-				if (buttons == null) return 0;
-				int matched = 0;
-				foreach (var entry in buttons)
-				{
-					bool show = isClear || (isRegexPattern ? regex.IsMatch(entry.Key) : entry.Key.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0);
-					entry.Value.gameObject.SetActive(show);
-					if (show) matched++;
-				}
-				return matched;
+				bool show = isClear || (isRegexPattern ? regex.IsMatch(entry.Key) : entry.Key.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0);
+				entry.Value.gameObject.SetActive(show);
+				if (show) matched++;
 			}
-			int internalMatchedBgCount = ApplyFilter(InternalBackgroundButtons);
-			int externalMatchedBgCount = ApplyFilter(ExternalBackgroundButtons);
-			InternalBackgroundLabel.text = internalMatchedBgCount > 0 ? "完整皮肤预设" : "没有匹配的皮肤预设";
-			ExternalBackgroundLabel.text = AdeSkinHost.Instance.ExternalBackgrounds.Count > 0 ? externalMatchedBgCount > 0 ? "自定义背景" : "没有匹配的自定义背景" : "没有可用的自定义背景";
+			if (custom)
+				ExternalBackgroundLabel.text = buttons.Count == 0 ? "没有可用的自定义背景" : matched > 0 ? "自定义背景" : "没有匹配的自定义背景";
+			else
+				InternalBackgroundLabel.text = matched > 0 ? "完整皮肤预设" : "没有匹配的皮肤预设";
 		}
 	}
 }

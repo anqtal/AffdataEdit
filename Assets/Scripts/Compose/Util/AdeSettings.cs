@@ -82,6 +82,43 @@ namespace Arcade.Compose
             legacy = null;
         }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
+        private static void InitializeInstallation() => EnsureLoaded();
+
+        private static void LoadAccount()
+        {
+            if (account != null) return;
+            AdeStorage.PrepareAccountFolder();
+            var stored = new AdeSettingsFile(AdeStorage.AccountPath);
+            stored.Load();
+            account = stored;
+        }
+
+        internal static bool SetLocalMode(bool value)
+        {
+            EnsureLoaded();
+            if (!canSave) return false;
+            if (value == AdeStorage.LocalOnly) return true;
+            var project = AdeProjectManager.Instance;
+            if (value && project && !project.PrepareForLocalMode()) return false;
+            try
+            {
+                if (!value) LoadAccount();
+                file.Set("localMode", new JValue(value));
+                file.Save();
+            }
+            catch (Exception error) when (IsStorageError(error))
+            {
+                file.Set("localMode", new JValue(AdeStorage.LocalOnly));
+                Report("无法切换本地模式", error);
+                return false;
+            }
+            AdeStorage.LocalOnly = value;
+            AdeAccountManager.Instance?.ApplyLocalMode();
+            AdeCloudManager.Instance?.ApplyLocalMode();
+            return true;
+        }
+
         private static Entry Find(string key)
         {
             foreach (Entry entry in Entries) if (entry.Key == key) return entry;
@@ -106,14 +143,20 @@ namespace Arcade.Compose
                 bool existingFile = File.Exists(FilePath);
                 file.Load();
                 HadSettingsOnLoad = existingFile;
-                if (AdeStorage.LocalOnly)
+                bool migratedRegular = file.Get("migrationVersion")?.Value<int>() == 2;
+                AdeStorage.PortableDefaults = file.Get("portableDefaults")?.Value<bool>()
+                    ?? (File.Exists(Path.Combine(AdeStorage.DataFolder, "portable.flag"))
+                        || (!migratedRegular && AdeStorage.HasLegacyPortableIndexes()));
+                AdeStorage.LocalOnly = file.Get("localMode")?.Value<bool>() ?? AdeStorage.PortableDefaults;
+                file.Set("portableDefaults", new JValue(AdeStorage.PortableDefaults));
+                file.Set("localMode", new JValue(AdeStorage.LocalOnly));
+                file.Save();
+                if (!AdeStorage.LocalOnly) LoadAccount();
+                if (AdeStorage.LocalOnly || AdeStorage.PortableDefaults)
                 {
                     canSave = true;
                     return;
                 }
-                AdeStorage.PrepareAccountFolder();
-                account = new AdeSettingsFile(AdeStorage.AccountPath);
-                account.Load();
                 legacy = new AdeLegacyPreferences();
                 canSave = true;
             }

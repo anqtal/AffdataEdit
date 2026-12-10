@@ -13,11 +13,8 @@ namespace Arcade.Audio
         // Voice channel -> bus, so bus volume changes reach playing voices.
         private static readonly Dictionary<int, Bus> voices = new Dictionary<int, Bus>();
         private readonly List<int> finished = new List<int>();
-#if AFFDATA_LOCAL_ONLY
-        internal const float DefaultEffectVolume = .7f, DefaultGuideVolume = 0f;
-#else
-        internal const float DefaultEffectVolume = 0f, DefaultGuideVolume = 1f;
-#endif
+        internal static float DefaultEffectVolume => Arcade.Compose.AdeStorage.PortableDefaults ? .7f : 0f;
+        internal static float DefaultGuideVolume => Arcade.Compose.AdeStorage.PortableDefaults ? 0f : 1f;
         private static float musicVolume = .7f, effectVolume = DefaultEffectVolume, guideVolume = DefaultGuideVolume;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

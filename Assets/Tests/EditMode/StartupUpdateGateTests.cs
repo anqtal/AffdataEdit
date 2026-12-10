@@ -20,23 +20,24 @@ public class StartupUpdateGateTests
     private void State(bool busy) => typeof(AdeUpdateChecker).GetMethod("SetState", Hidden).Invoke(checker, new object[] { busy, "status" });
     private bool Entered => (bool)typeof(AdeUpdateChecker).GetField("entered", Hidden).GetValue(checker);
 
-    [Test]
-    public void StartupCannotContinueWhileCheckingButCanContinueAfterFailure()
+    [TestCase(false)] [TestCase(true)]
+    public void StartupCanContinueOnceCheckingFinishes(bool updateAvailable)
     {
-        State(true); checker.ContinueOrQuit();
+        typeof(AdeUpdateChecker).GetField("updateAvailable", Hidden).SetValue(checker, updateAvailable);
+        State(true); checker.ContinueStartup();
         Assert.IsFalse(Entered);
-        State(false); checker.ContinueOrQuit();
+        State(false); checker.ContinueStartup();
         Assert.IsTrue(Entered);
     }
 
     [TestCase(false)] [TestCase(true)]
-    public void StartupReceivesStateWithoutEditorScene(bool required)
+    public void StartupReceivesStateWithoutEditorScene(bool available)
     {
-        typeof(AdeUpdateChecker).GetField("updateRequired", Hidden).SetValue(checker, required);
+        typeof(AdeUpdateChecker).GetField("updateAvailable", Hidden).SetValue(checker, available);
         bool called = false;
         Action<bool, bool, string> show = (busy, update, message) =>
         {
-            called = true; Assert.IsFalse(busy); Assert.AreEqual(required, update); Assert.AreEqual("status", message);
+            called = true; Assert.IsFalse(busy); Assert.AreEqual(available, update); Assert.AreEqual("status", message);
         };
         typeof(AdeUpdateChecker).GetField("showState", Hidden).SetValue(checker, show);
         State(false);

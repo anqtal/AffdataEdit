@@ -53,6 +53,16 @@ namespace Arcade.Compose.Scripting
         public static event Action<string, bool> Reported;
         public static bool Running { get; private set; }
 
+        private static CancellationTokenSource activeRun;
+
+        internal static void CancelActiveRun()
+        {
+            AdeScriptSession.Current?.Discard();
+            // Includes the interactive pick before the Lua transaction exists and
+            // a tool suspended inside coroutine.yield() after staging commands.
+            activeRun?.Cancel();
+        }
+
         private static Script loadingScript;
         private static string loadingSource;
 
@@ -65,6 +75,9 @@ namespace Arcade.Compose.Scripting
             Tools.Clear();
             LoadErrors.Clear();
             Reported = null;
+            CancelActiveRun();
+            AdeScriptSession.EndChart();
+            activeRun = null;
             Running = false;
         }
 
@@ -216,12 +229,19 @@ namespace Arcade.Compose.Scripting
         public static async UniTask Run(AdeScriptTool tool, CancellationToken cancellation)
         {
             if (Running) throw new InvalidOperationException("已有工具正在执行。");
+            if (AdeProjectManager.Instance != null && AdeProjectManager.Instance.IsReplacingChart)
+                throw new InvalidOperationException("正在切换谱面。");
             if (ArcGameplayManager.Instance.Chart == null) throw new InvalidOperationException("请先打开谱面。");
+            cancellation.ThrowIfCancellationRequested();
             Running = true;
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            activeRun = lifetime;
+            cancellation = lifetime.Token;
             try
             {
                 object[] args = tool.Kind == AdeScriptToolKind.Parameters ? Arguments(tool) : null;
                 var picks = tool.Kind == AdeScriptToolKind.Interactive ? await Pick(tool.Editing, cancellation) : null;
+                cancellation.ThrowIfCancellationRequested();
                 var session = AdeScriptSession.Begin(tool.Name);
                 DynValue result;
                 try
@@ -236,6 +256,7 @@ namespace Arcade.Compose.Scripting
                         function = DynValue.NewClosure(tool.Editing.Function);
                     }
                     result = await Call(tool.Script, function, args, cancellation);
+                    cancellation.ThrowIfCancellationRequested();
                 }
                 catch
                 {
@@ -249,6 +270,7 @@ namespace Arcade.Compose.Scripting
             }
             finally
             {
+                if (activeRun == lifetime) activeRun = null;
                 Running = false;
             }
         }
@@ -291,7 +313,7 @@ namespace Arcade.Compose.Scripting
             // A tool may yield; it continues on the next frame.
             while (coroutine.State == CoroutineState.Suspended)
             {
-                await UniTask.NextFrame(cancellation);
+                await UniTask.NextFrame(cancellation, cancelImmediately: true);
                 result = coroutine.Resume();
             }
             return result;
@@ -334,7 +356,7 @@ namespace Arcade.Compose.Scripting
                     picks.Add(timing);
                 }
                 // The click that picked this value must not also pick the next one.
-                await UniTask.NextFrame(cancellation);
+                await UniTask.NextFrame(cancellation, cancelImmediately: true);
             }
         }
     }

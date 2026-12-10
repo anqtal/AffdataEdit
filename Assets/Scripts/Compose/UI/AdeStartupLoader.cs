@@ -20,6 +20,7 @@ namespace Arcade.Compose
         private Image progress, sweep;
         private CanvasGroup surface;
         private RectTransform content, canvasRoot, rail, primaryRect, secondaryRect;
+        private ScrollRect promptBodyScroll;
         private Fader track, loadInfo, sweepFader, prompt;
         private Texture2D fillTexture, outlineTexture;
         private Sprite fillSprite, outlineSprite;
@@ -79,7 +80,7 @@ namespace Arcade.Compose
                 Destroy(eventObject);
                 if (prompt.Group.gameObject.activeSelf)
                 {
-                    // Continued after a failed check: bring the loading row back in.
+                    // Bring the loading row back after the user continues from the prompt.
                     status.text = "正在准备编辑器";
                     Run(prompt, false, 6);
                     Run(track, true, -8);
@@ -199,7 +200,7 @@ namespace Arcade.Compose
             Destroy(prompt.Group.gameObject);
         }
 
-        private void ShowCheckState(bool checking, bool required, string message)
+        private void ShowCheckState(bool checking, bool updateAvailable, string message)
         {
             if (checking)
             {
@@ -215,12 +216,20 @@ namespace Arcade.Compose
             int split = message.IndexOf('\n');
             promptTitle.text = split < 0 ? message : message.Substring(0, split);
             promptBody.text = split < 0 ? "" : message.Substring(split + 1);
-            float bodyHeight = Mathf.Max(52, promptBody.GetPreferredValues(promptBody.text, 440, 0).y);
+            bool hasBody = !string.IsNullOrWhiteSpace(promptBody.text);
+            promptBodyScroll.gameObject.SetActive(hasBody);
+            float bodyHeight = hasBody ? Mathf.Ceil(promptBody.GetPreferredValues(promptBody.text, 440, Mathf.Infinity).y) : 0;
+            float visibleHeight = Mathf.Min(bodyHeight, 210);
             promptBody.rectTransform.sizeDelta = new Vector2(440, bodyHeight);
-            primaryRect.anchoredPosition = new Vector2(0, -(40 + bodyHeight + 28));
-            secondaryRect.anchoredPosition = new Vector2(226, -(40 + bodyHeight + 28));
-            primaryLabel.text = required ? "立即更新" : "重试";
-            secondaryLabel.text = required ? "退出" : "继续使用";
+            promptBodyScroll.viewport.sizeDelta = new Vector2(440, visibleHeight);
+            promptBodyScroll.vertical = bodyHeight > visibleHeight;
+            promptBodyScroll.StopMovement();
+            promptBody.rectTransform.anchoredPosition = Vector2.zero;
+            float buttonTop = (hasBody ? 40 + visibleHeight : promptTitle.rectTransform.rect.height) + 12;
+            primaryRect.anchoredPosition = new Vector2(0, -buttonTop);
+            secondaryRect.anchoredPosition = new Vector2(226, -buttonTop);
+            primaryLabel.text = updateAvailable ? "立即更新" : "重试";
+            secondaryLabel.text = updateAvailable ? "暂不更新" : "继续使用";
             Run(track, false, 6);
             Run(prompt, true, -8);
         }
@@ -339,15 +348,27 @@ namespace Arcade.Compose
             SetHidden(prompt);
             promptTitle = Label("Title", prompt.Rect, "", 22, palette.Text);
             Place(promptTitle.rectTransform, 0, 0, 440, 32);
-            promptBody = Label("Body", prompt.Rect, "", 15, palette.Muted);
-            Place(promptBody.rectTransform, 0, 40, 440, 52);
+            var viewport = Rectangle("BodyViewport", prompt.Rect, Color.clear);
+            viewport.raycastTarget = true;
+            Place(viewport.rectTransform, 0, 40, 440, 0);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            promptBodyScroll = viewport.gameObject.AddComponent<ScrollRect>();
+            promptBodyScroll.viewport = viewport.rectTransform;
+            promptBodyScroll.horizontal = false;
+            promptBodyScroll.movementType = ScrollRect.MovementType.Clamped;
+            promptBodyScroll.scrollSensitivity = 30;
+            promptBody = Label("Body", viewport.transform, "", 15, palette.Muted);
+            Place(promptBody.rectTransform, 0, 0, 440, 0);
+            promptBodyScroll.content = promptBody.rectTransform;
+            promptBody.richText = false;
+            promptBody.parseCtrlCharacters = false;
             promptBody.textWrappingMode = TextWrappingModes.Normal;
             promptBody.alignment = TextAlignmentOptions.TopLeft;
             promptBody.lineSpacing = 12;
             primaryRect = PromptButton("UpdateAction", 0, fillSprite, palette.Accent, palette.AccentText,
                 checker.RetryOrUpdate, out primaryLabel);
             secondaryRect = PromptButton("ContinueAction", 226, outlineSprite, palette.Border, palette.Text,
-                checker.ContinueOrQuit, out secondaryLabel);
+                checker.ContinueStartup, out secondaryLabel);
         }
 
         private RectTransform PromptButton(string name, float x, Sprite sprite, Color surfaceColor, Color textColor,

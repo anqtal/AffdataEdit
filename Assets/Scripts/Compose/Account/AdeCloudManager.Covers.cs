@@ -1,4 +1,3 @@
-#if !AFFDATA_LOCAL_ONLY
 using System.Threading;
 using Arcade.Util.UniTaskHelper;
 using Cysharp.Threading.Tasks;
@@ -46,7 +45,7 @@ namespace Arcade.Compose
 
         private async UniTask LoadListCovers()
         {
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(CloudToken);
             coverCancellation = cancellation;
             try
             {
@@ -102,4 +101,3 @@ namespace Arcade.Compose
         }
     }
 }
-#endif

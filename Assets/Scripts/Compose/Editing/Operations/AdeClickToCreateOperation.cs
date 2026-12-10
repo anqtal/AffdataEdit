@@ -446,7 +446,7 @@ namespace Arcade.Compose.Operation
 				AdeSelectionManager.Instance.DeselectAllNotes();
 				AdeSelectionManager.Instance.SelectNote(note);
 			}
-			catch (OperationCanceledException) { AdeCommandManager.Instance.Cancel(); throw; }
+			catch { AdeCommandManager.Instance.Cancel(); throw; }
 		}
 
 		private async UniTask ExecuteAddHold(CancellationToken cancellationToken)
@@ -478,10 +478,10 @@ namespace Arcade.Compose.Operation
 					}
 				}
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
-				throw ex;
+				throw;
 			}
 			AdeCommandManager.Instance.Commit();
 			AdeSelectionManager.Instance.SelectNote(note);
@@ -542,10 +542,10 @@ namespace Arcade.Compose.Operation
 				var endCoord = await AdeCursorManager.Instance.SelectCoordinate(note.EndTiming, Progress.Create(updateEndCoordinate), cancellationToken, fixedWorldPlane: true);
 				updateEndCoordinate(endCoord);
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
-				throw ex;
+				throw;
 			}
             finally
             {
@@ -580,10 +580,10 @@ namespace Arcade.Compose.Operation
 				var startCoord = await AdeCursorManager.Instance.SelectCoordinate(arc.Timing, Progress.Create(updateStartCoordinate), cancellationToken, fixedWorldPlane: true);
 				updateStartCoordinate(startCoord);
 			}
-			catch (OperationCanceledException ex)
+			catch
 			{
 				AdeCommandManager.Instance.Cancel();
-				throw ex;
+				throw;
 			}
 			AdeCommandManager.Instance.Commit();
 			AdeSelectionManager.Instance.SelectNote(arctap);

@@ -14,8 +14,11 @@ namespace Arcade.Aff
 		private const int SlideBufferLength = 256;
 
 		public static RawAffChart ParseFromPath(string path)
+			=> ParseText(File.ReadAllText(path));
+
+		internal static RawAffChart ParseText(string text)
 		{
-			RawAffChart chart = AffParser.Parse(File.ReadAllText(path));
+			RawAffChart chart = AffParser.Parse(text);
 			foreach (string warning in chart.warning)
 			{
 				Debug.LogWarning(warning);
@@ -106,7 +109,7 @@ namespace Arcade.Aff
 					arc.LineType = ArcLineType.TrueIsVoid;
 				}
 				writer.WriteLine($"{intent}arc({arc.Timing.ToString(CultureInfo.InvariantCulture)},{arc.EndTiming.ToString(CultureInfo.InvariantCulture)},{AffCoordinate.Format(arc.XStart, lowPrecision)},{AffCoordinate.Format(arc.XEnd, lowPrecision)}" +
-					$",{ArcCurveTypeStrings[arc.CurveType]},{AffCoordinate.Format(arc.YStart, lowPrecision)},{AffCoordinate.Format(arc.YEnd, lowPrecision)},{arc.Color},{arc.Effect},{(arc.TraceColor.HasValue && arc.LineType == ArcLineType.TrueIsVoid ? FormatHexColor(arc.TraceColor.Value) : ArcLineTypeStrings[arc.LineType])}"
+					$",{ArcCurveTypeStrings[arc.CurveType]},{AffCoordinate.Format(arc.YStart, lowPrecision)},{AffCoordinate.Format(arc.YEnd, lowPrecision)},{arc.Color},{AffStringArgument.Encode(arc.Effect)},{(arc.TraceColor.HasValue && arc.LineType == ArcLineType.TrueIsVoid ? FormatHexColor(arc.TraceColor.Value) : ArcLineTypeStrings[arc.LineType])}"
 					 + (arc.Smoothness == null ? "" : $",{arc.Smoothness.Value.ToString("0.0######", CultureInfo.InvariantCulture)}") + ")" +
 					(arc.ArcTaps.Count > 0 ? $"[{string.Join(",", arc.ArcTaps.Select(e => $"arctap({e.Timing.ToString(CultureInfo.InvariantCulture)}{FormatWidthAndMine(e.Width, e.IsMine)})"))}]" : "") +
 					";");
@@ -120,7 +123,7 @@ namespace Arcade.Aff
 			{
 				List<string> values = new List<string>();
 				values.Add(scenecontrol.Timing.ToString(CultureInfo.InvariantCulture));
-				values.Add(scenecontrol.Type);
+				values.Add(AffStringArgument.Encode(scenecontrol.Type));
 				foreach (var @param in scenecontrol.Params)
 				{
 					if (@param is RawAffInt @int)
@@ -133,7 +136,7 @@ namespace Arcade.Aff
 					}
 					else if (@param is RawAffWord word)
 					{
-						values.Add(word.data);
+						values.Add(AffStringArgument.Encode(word.data));
 					}
 				}
 				writer.WriteLine($"{intent}scenecontrol({string.Join(",", values)});");

@@ -1,7 +1,8 @@
 ﻿param(
     [string]$UnityPath,
     [string]$BuildWorkspace,
-    [switch]$LocalPortable
+    [string]$UpdaterPath,
+    [switch]$BuildOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,9 +70,8 @@ try {
     Write-Host "Build log: $taskLog"
     # Player builds do not need an editor graphics device. Headless mode avoids
     # native crashes while loading editor GUI materials/resources on this machine.
-    $taskBuildMethod = if ($LocalPortable) { 'WindowsCiBuild.BuildLocalPortable' } else { 'WindowsCiBuild.Build' }
     $taskArguments = '-batchmode -nographics -quit -job-worker-count 2 -desiredWorkerCount 1 -projectPath "' + $BuildWorkspace +
-        '" -executeMethod ' + $taskBuildMethod + ' -logFile "' + $taskLog + '"'
+        '" -executeMethod WindowsCiBuild.Build -logFile "' + $taskLog + '"'
     # Wait for Unity itself only. Start-Process -Wait also waits for every child process,
     # and Unity can leave background helpers running after a successful batchmode exit.
     $taskUnity = Start-Process -FilePath $UnityPath -ArgumentList $taskArguments -WindowStyle Hidden -PassThru
@@ -90,13 +90,27 @@ try {
     if (-not (Select-String -LiteralPath $taskLog -SimpleMatch 'Build Finished, Result: Success.' -Quiet)) {
         throw "Unity did not report a successful build. See $taskLog"
     }
-    $taskPlayer = if ($LocalPortable) { Join-Path $BuildWorkspace 'Build\WindowsLocalPortable' } else { Join-Path $BuildWorkspace 'Build\Windows' }
+    $taskPlayer = Join-Path $BuildWorkspace 'Build\Windows'
     foreach ($file in @('AffdataEdit.exe', 'UnityPlayer.dll', 'AffdataEdit_Data\Managed\Arcade.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $taskPlayer $file) -PathType Leaf)) { throw "Missing build output: $file" }
     }
 
-    if ($LocalPortable) {
-        Write-Host "3/3 Local-only portable player is ready: $taskPlayer"
+    $taskVersion = & git -C $taskProjectRoot rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $taskVersion -notmatch '^[0-9a-fA-F]{40}$') { throw 'Cannot identify the build revision.' }
+    if ((& git -C $taskProjectRoot rev-parse --is-shallow-repository) -ne 'false') { throw 'Release sequences require full Git history.' }
+    $taskSequence = & git -C $taskProjectRoot rev-list --first-parent --count $taskVersion
+    if ($LASTEXITCODE -ne 0 -or $taskSequence -notmatch '^[1-9][0-9]*$') { throw 'Cannot identify the build sequence.' }
+    $taskRelease = @{version=$taskVersion; versionSequence=[long]$taskSequence} | ConvertTo-Json -Compress
+    $taskBaseUrl = if ($env:R2_PUBLIC_URL) { $env:R2_PUBLIC_URL.TrimEnd('/') } else { 'https://pub-155d0648defb479e9230bc846a4fa5b8.r2.dev' }
+    $taskUpdateConfig = @{ manifestUrl = "$taskBaseUrl/windows/latest.json" } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $taskPlayer 'build-version.txt'), $taskVersion)
+    [IO.File]::WriteAllText((Join-Path $taskPlayer 'build-release.json'), $taskRelease)
+    [IO.File]::WriteAllText((Join-Path $taskPlayer 'updater-config.json'), $taskUpdateConfig)
+    if ($UpdaterPath) {
+        Copy-Item -LiteralPath $UpdaterPath -Destination (Join-Path $taskPlayer 'AffdataEdit-Updater.exe') -Force
+    }
+    if ($BuildOnly) {
+        Write-Host "3/3 Windows player ready: $taskPlayer"
         return
     }
     Write-Host '3/3 Updating C:\AffdataEdit_custom (settings and user files are preserved)...'
@@ -113,7 +127,9 @@ try {
     $taskPreviousAssemblies = if (Test-Path -LiteralPath $taskPreviousManifest -PathType Leaf) {
         (Get-Content -Raw -LiteralPath $taskPreviousManifest | ConvertFrom-Json).names
     }
-    & robocopy $taskPlayer $taskDestination /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
+    # The startup update check is enabled by the presence of this config. Retire old copies on every custom install.
+    [IO.File]::Delete((Join-Path $taskDestination 'updater-config.json'))
+    & robocopy $taskPlayer $taskDestination /E /XJ /XF updater-config.json /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
     if ($LASTEXITCODE -ge 8) { throw "Publishing failed (robocopy $LASTEXITCODE). See $taskLog" }
     $sourceHash = Get-BuildSha256 (Join-Path $taskPlayer 'AffdataEdit_Data\Managed\Arcade.dll')
     $targetHash = Get-BuildSha256 (Join-Path $taskDestination 'AffdataEdit_Data\Managed\Arcade.dll')

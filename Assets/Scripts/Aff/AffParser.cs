@@ -601,7 +601,7 @@ namespace Arcade.Aff
 			{
 				var raw = source.AsSpan(arg.Start, arg.Length).Trim();
 				if (!IsQuoted(raw)) return raw.ToString();
-				return raw.Slice(1, raw.Length - 2).ToString().Replace("\\\"", "\"").Replace("\\'", "'");
+				return AffStringArgument.Decode(raw.Slice(1, raw.Length - 2));
 			}
 		}
 

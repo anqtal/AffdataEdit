@@ -75,6 +75,7 @@ namespace Arcade.Compose
 				}
 				return;
 			}
+			if (AdeProjectManager.Instance != null && AdeProjectManager.Instance.IsReplacingChart) return;
 			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Inputs.Cancel)
 				&& Operation.AdeClickToCreate.Instance.Enable
 				&& Operation.AdeClickToCreate.Instance.Mode != Operation.ClickToCreateMode.Idle)
@@ -118,6 +119,7 @@ namespace Arcade.Compose
 		public delegate AdeOngoingOperation? OperationExecutor();
 		public void TryExecuteOperation(OperationExecutor executor)
 		{
+			if (AdeProjectManager.Instance != null && AdeProjectManager.Instance.IsReplacingChart) return;
 			if (ongoingOperation != null)
 			{
 				AdeToast.Instance.Show("有正在进行的操作，不能执行其他操作");
@@ -130,15 +132,38 @@ namespace Arcade.Compose
 		}
 		public void CancelOngoingOperation()
 		{
-			if (ongoingOperation != null)
+			var operation = ongoingOperation;
+			if (!operation.HasValue) return;
+			// A completed task may still be registered for the remainder of this frame.
+			if (operation.Value.task.Status == UniTaskStatus.Pending)
 			{
-				ongoingOperation.Value.cancel?.Invoke();
-				if (ongoingOperation.Value.task.Status == UniTaskStatus.Pending)
-				{
-					ongoingOperation.Value.cancellation.Cancel();
-				}
-				ongoingOperation = null;
+				operation.Value.cancel?.Invoke();
+				if (operation.Value.task.Status == UniTaskStatus.Pending)
+					operation.Value.cancellation.Cancel();
 			}
+			// Never let a late callback cancel another edit. A future operation that
+			// delays its cleanup keeps the slot until it has really finished.
+			if (operation.Value.task.Status != UniTaskStatus.Pending)
+				ongoingOperation = null;
+		}
+
+		internal void CancelPendingChartWork()
+		{
+			// All editor pick/drag waits cancel synchronously on this (Unity) thread.
+			// Their rollback, active group and selection still belong to the old chart.
+			CancelOngoingOperation();
+			if (HasOngoingOperation)
+				throw new System.InvalidOperationException("正在结束旧谱面的编辑操作，请重试。");
+			Scripting.AdeScriptLibrary.CancelActiveRun();
+		}
+
+		internal void EndChartSession()
+		{
+			CancelPendingChartWork();
+			Scripting.AdeScriptSession.EndChart();
+			foreach (var operation in operations) operation.Reset();
+			Command.AdeCommandManager.Instance.Clear();
+			AdeSelectionManager.Instance.DeselectAllNotes();
 		}
 	}
 }
