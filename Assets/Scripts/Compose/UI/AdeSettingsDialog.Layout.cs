@@ -76,15 +76,27 @@ namespace Arcade.Compose
             label.raycastTarget = false;
         }
 
-        private void StyleHotkeyGroups()
+        private void PrepareHotkeyTypography()
         {
             if (hotkeyGestureHelp)
             {
                 hotkeyGestureHelp.fontSize = AdeEditorText.CaptionSize;
                 hotkeyGestureHelp.fontStyle = FontStyles.Normal;
                 hotkeyGestureHelp.textWrappingMode = TextWrappingModes.Normal;
-                hotkeyGestureHelp.color = AdeUiTheme.Current.Text;
             }
+            foreach (var heading in hotkeyHeadings)
+            {
+                heading.fontSize = AdeEditorText.CaptionSize;
+                heading.fontStyle = FontStyles.Bold;
+                var size = heading.transform.parent.GetComponent<LayoutElement>()
+                    ?? heading.transform.parent.gameObject.AddComponent<LayoutElement>();
+                size.preferredHeight = 34;
+            }
+        }
+
+        private void StyleHotkeyGroups()
+        {
+            if (hotkeyGestureHelp) hotkeyGestureHelp.color = AdeUiTheme.Current.Text;
             foreach (var group in hotkeyGroups)
             {
                 group.sprite = AdeUiTheme.RoundedSurface;
@@ -93,14 +105,7 @@ namespace Arcade.Compose
                 group.raycastTarget = false;
             }
             foreach (var heading in hotkeyHeadings)
-            {
-                heading.fontSize = AdeEditorText.CaptionSize;
-                heading.fontStyle = FontStyles.Bold;
                 heading.color = AdeUiTheme.Current.Muted;
-                var size = heading.transform.parent.GetComponent<LayoutElement>()
-                    ?? heading.transform.parent.gameObject.AddComponent<LayoutElement>();
-                size.preferredHeight = 34;
-            }
             foreach (var key in fixedHotkeys)
             {
                 key.sprite = AdeUiTheme.ReadOnlySurface;

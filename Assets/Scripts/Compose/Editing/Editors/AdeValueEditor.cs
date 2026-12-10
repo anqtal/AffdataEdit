@@ -237,41 +237,16 @@ namespace Arcade.Compose.Editing
 				MoveEndPos.gameObject.SetActive(count == 1);
 				SeparateArctap.gameObject.SetActive(GetSeparateArctapAvailable());
 
-				UpdateField(
-					(note) => true,
-					(note) => note.Timing.ToString(CultureInfo.InvariantCulture),
-					"-",
-					(active) => Timing.gameObject.SetActive(active),
-					(data) => Timing.GetComponentInChildren<InputField>().SetTextWithoutNotify(data)
-				);
-				UpdateField(
-					(note) => note is ArcLongNote,
-					(note) => (note as ArcLongNote).EndTiming.ToString(CultureInfo.InvariantCulture),
-					"-",
-					(active) => EndTiming.gameObject.SetActive(active),
-					(data) => EndTiming.GetComponentInChildren<InputField>().SetTextWithoutNotify(data)
-				);
-				UpdateField(
-					(note) => note is ArcTap || note is ArcHold,
-					(note) => note is ArcTap ? LanePosition.Format(((ArcTap)note).Track, ((ArcTap)note).FloatLane) : LanePosition.Format(((ArcHold)note).Track, ((ArcHold)note).FloatLane),
-					"-",
-					(active) => Track.gameObject.SetActive(active),
-					(data) => Track.GetComponentInChildren<InputField>().SetTextWithoutNotify(data)
-				);
-				UpdateField(
-					(note) => note is ArcArc,
-					(note) => $"{AffCoordinate.Format((note as ArcArc).XStart, LowPrecision)},{AffCoordinate.Format((note as ArcArc).YStart, LowPrecision)}",
-					"-,-",
-					(active) => StartPos.gameObject.SetActive(active),
-					(data) => StartPos.GetComponentInChildren<InputField>().SetTextWithoutNotify(data)
-				);
-				UpdateField(
-					(note) => note is ArcArc,
-					(note) => $"{AffCoordinate.Format((note as ArcArc).XEnd, LowPrecision)},{AffCoordinate.Format((note as ArcArc).YEnd, LowPrecision)}",
-					"-,-",
-					(active) => EndPos.gameObject.SetActive(active),
-					(data) => EndPos.GetComponentInChildren<InputField>().SetTextWithoutNotify(data)
-				);
+				UpdateTextField(Timing, (note) => true,
+					(note) => note.Timing.ToString(CultureInfo.InvariantCulture), "-");
+				UpdateTextField(EndTiming, (note) => note is ArcLongNote,
+					(note) => (note as ArcLongNote).EndTiming.ToString(CultureInfo.InvariantCulture), "-");
+				UpdateTextField(Track, (note) => note is ArcTap || note is ArcHold,
+					(note) => note is ArcTap ? LanePosition.Format(((ArcTap)note).Track, ((ArcTap)note).FloatLane) : LanePosition.Format(((ArcHold)note).Track, ((ArcHold)note).FloatLane), "-");
+				UpdateTextField(StartPos, (note) => note is ArcArc,
+					(note) => $"{AffCoordinate.Format((note as ArcArc).XStart, LowPrecision)},{AffCoordinate.Format((note as ArcArc).YStart, LowPrecision)}", "-,-");
+				UpdateTextField(EndPos, (note) => note is ArcArc,
+					(note) => $"{AffCoordinate.Format((note as ArcArc).XEnd, LowPrecision)},{AffCoordinate.Format((note as ArcArc).YEnd, LowPrecision)}", "-,-");
 				UpdateField<ArcCurveType?>(
 					(note) => note is ArcArc,
 					(note) => (note as ArcArc).CurveType,
@@ -305,24 +280,31 @@ namespace Arcade.Compose.Editing
 			}
 		}
 
-		delegate bool GetActive(ArcNote note);
-		delegate TData GetValue<TData>(ArcNote note);
-		delegate void ApplyActive(bool active);
-		delegate void ApplyData<TData>(TData data);
-
-		private void UpdateField<TData>(GetActive getActive, GetValue<TData> getValue, TData genericValue, ApplyActive applyActive, ApplyData<TData> applyData)
+		private void UpdateTextField(RectTransform row, Func<ArcNote, bool> getActive, Func<ArcNote, string> getValue, string mixedValue)
 		{
-			List<ArcNote> selected = AdeSelectionManager.Instance.SelectedNotes;
-			bool active = true;
-			TData data = default;
+			UpdateField(getActive, getValue, mixedValue,
+				active => row.gameObject.SetActive(active),
+				data => row.GetComponentInChildren<InputField>().SetTextWithoutNotify(data));
+		}
+
+		private void UpdateField<TData>(Func<ArcNote, bool> getActive, Func<ArcNote, TData> getValue, TData genericValue,
+			Action<bool> applyActive, Action<TData> applyData)
+		{
+			bool active = TrySummarizeField(AdeSelectionManager.Instance.SelectedNotes, getActive, getValue, genericValue, out TData data);
+			applyActive(active);
+			if (active) applyData(data);
+		}
+
+		private static bool TrySummarizeField<TData>(List<ArcNote> selected, Func<ArcNote, bool> getActive,
+			Func<ArcNote, TData> getValue, TData genericValue, out TData data)
+		{
+			data = default;
 			bool first = true, mixed = false;
 			foreach (var note in selected)
 			{
-				if (!getActive(note))
-				{
-					active = false;
-					break;
-				}
+				// Even if the displayed value is already mixed, every selected note
+				// must support the field before it can be shown.
+				if (!getActive(note)) return false;
 				if (mixed) continue;
 				TData newData = getValue(note);
 				if (first)
@@ -330,20 +312,13 @@ namespace Arcade.Compose.Editing
 					data = newData;
 					first = false;
 				}
-				else
+				else if (!EqualityComparer<TData>.Default.Equals(data, newData))
 				{
-					if (!EqualityComparer<TData>.Default.Equals(data, newData))
-					{
-						data = genericValue;
-						mixed = true;
-					}
+					data = genericValue;
+					mixed = true;
 				}
 			}
-			applyActive(active);
-			if (active)
-			{
-				applyData(data);
-			}
+			return true;
 		}
 
 		private DropdownHelper<ArcCurveType?> curveTypeDropdownHelper;
@@ -1270,35 +1245,14 @@ namespace Arcade.Compose.Editing
                         Progress.Create(updateLane), cancellationToken));
                 }
                 else
-
-				while (true)
-				{
-					Action<int> updateTrack = (int track) =>
+                {
+					Action<int> updateTrack = track => TryUpdateReselectedTrack(note, newNote, track);
+					while (true)
 					{
-						if (IsValidTiming(note, track))
-						{
-							if (note is ArcTap)
-							{
-								(note as ArcTap).Track = track;
-								(newNote as ArcTap).Track = track;
-							}
-							else if (note is ArcHold)
-							{
-								(note as ArcHold).Track = track;
-								(newNote as ArcHold).Track = track;
-							}
-							(note as ArcTap)?.SetupArcTapConnection();
-							(note as ArcHold)?.CalculateJudgeTimings();
-							(note as ArcSlide)?.Rebuild();
-						}
-					};
-					var newTrack = await AdeCursorManager.Instance.SelectTrack(Progress.Create(updateTrack), cancellationToken);
-					updateTrack(newTrack);
-					if (IsValidTiming(note, newTrack))
-					{
-						break;
+						var newTrack = await AdeCursorManager.Instance.SelectTrack(Progress.Create(updateTrack), cancellationToken);
+						if (TryUpdateReselectedTrack(note, newNote, newTrack)) break;
 					}
-				}
+                }
 			}
 			catch
 			{
@@ -1310,118 +1264,60 @@ namespace Arcade.Compose.Editing
 			AdeSelectionManager.Instance.SelectNote(note);
 		}
 
-		public void OnReselectTiming()
+		private static bool TryUpdateReselectedTrack(ArcNote note, ArcNote newNote, int track)
 		{
-			AdeOperationManager.Instance.TryExecuteOperation(() =>
+			// Fixed lanes are 0..5, independent of the note's start/end time.
+			if (track < 0 || track > 5) return false;
+			if (note is ArcTap tap)
 			{
-				var cancellation = new CancellationTokenSource();
-				return new AdeOngoingOperation
-				{
-					task = ReselectTiming(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				};
-			});
+				tap.Track = track;
+				((ArcTap)newNote).Track = track;
+				tap.SetupArcTapConnection();
+			}
+			else if (note is ArcHold hold)
+			{
+				hold.Track = track;
+				((ArcHold)newNote).Track = track;
+				hold.CalculateJudgeTimings();
+			}
+			else return false;
+			return true;
 		}
 
-		public void OnReselectEndTiming()
+		private static AdeOngoingOperation CreateReselectionOperation(Func<CancellationToken, UniTask> reselect)
 		{
-			AdeOperationManager.Instance.TryExecuteOperation(() =>
+			var cancellation = new CancellationTokenSource();
+			return new AdeOngoingOperation
 			{
-				var cancellation = new CancellationTokenSource();
-				return new AdeOngoingOperation
-				{
-					task = ReselectEndTiming(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				};
-			});
+				task = reselect(cancellation.Token).WithExceptionLogger(),
+				cancellation = cancellation,
+			};
 		}
 
-		public void OnReselectStartCoordinate()
+		private void TryReselect(Func<CancellationToken, UniTask> reselect)
 		{
-			AdeOperationManager.Instance.TryExecuteOperation(() =>
-			{
-				var cancellation = new CancellationTokenSource();
-				return new AdeOngoingOperation
-				{
-					task = ReselectStartCoordinate(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				};
-			});
+			// Only start the task after the operation manager accepts the request.
+			AdeOperationManager.Instance.TryExecuteOperation(() => CreateReselectionOperation(reselect));
 		}
 
-		public void OnReselectEndCoordinate()
-		{
-			AdeOperationManager.Instance.TryExecuteOperation(() =>
-			{
-				var cancellation = new CancellationTokenSource();
-				return new AdeOngoingOperation
-				{
-					task = ReselectEndCoordinate(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				};
-			});
-		}
-
-		public void OnReselectTrack()
-		{
-			AdeOperationManager.Instance.TryExecuteOperation(() =>
-			{
-				var cancellation = new CancellationTokenSource();
-				return new AdeOngoingOperation
-				{
-					task = ReselectTrack(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				};
-			});
-		}
+		public void OnReselectTiming() => TryReselect(ReselectTiming);
+		public void OnReselectEndTiming() => TryReselect(ReselectEndTiming);
+		public void OnReselectStartCoordinate() => TryReselect(ReselectStartCoordinate);
+		public void OnReselectEndCoordinate() => TryReselect(ReselectEndCoordinate);
+		public void OnReselectTrack() => TryReselect(ReselectTrack);
 
 		public override AdeOperationResult TryExecuteOperation()
 		{
 			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectTiming))
-			{
-				var cancellation = new CancellationTokenSource();
-				return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
-				{
-					task = ReselectTiming(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				});
-			}
-			else if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectEndTiming))
-			{
-				var cancellation = new CancellationTokenSource();
-				return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
-				{
-					task = ReselectEndTiming(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				});
-			}
-			else if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectStartCoordinate))
-			{
-				var cancellation = new CancellationTokenSource();
-				return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
-				{
-					task = ReselectStartCoordinate(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				});
-			}
-			else if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectEndCoordinate))
-			{
-				var cancellation = new CancellationTokenSource();
-				return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
-				{
-					task = ReselectEndCoordinate(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				});
-			}
-			else if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectTrack))
-			{
-				var cancellation = new CancellationTokenSource();
-				return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
-				{
-					task = ReselectTrack(cancellation.Token).WithExceptionLogger(),
-					cancellation = cancellation,
-				});
-			}
+				return AdeOperationResult.FromOngoingOperation(CreateReselectionOperation(ReselectTiming));
+			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectEndTiming))
+				return AdeOperationResult.FromOngoingOperation(CreateReselectionOperation(ReselectEndTiming));
+			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectStartCoordinate))
+				return AdeOperationResult.FromOngoingOperation(CreateReselectionOperation(ReselectStartCoordinate));
+			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectEndCoordinate))
+				return AdeOperationResult.FromOngoingOperation(CreateReselectionOperation(ReselectEndCoordinate));
+			if (AdeInputManager.Instance.CheckHotkeyActionPressed(AdeInputManager.Instance.Hotkeys.ReselectTrack))
+				return AdeOperationResult.FromOngoingOperation(CreateReselectionOperation(ReselectTrack));
 			return false;
 		}
 	}

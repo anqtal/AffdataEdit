@@ -201,6 +201,9 @@ namespace Arcade.Compose
 			ApplyToolbarToggleStates();
 			StyleEditorPanels();
 			AlignDialogControls();
+			// Settings owns its specific selection, labels and non-standard controls.
+			// Refresh these after the common theme, rather than overwriting them every frame.
+			if (AdeSettingsDialog.Instance) AdeSettingsDialog.Instance.RefreshVisibleAppearance();
 		}
 
 		// Places the buttons and the close button EdgeGap inside the visible edge of the

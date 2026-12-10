@@ -209,6 +209,47 @@ public class AdeSettingsRowLifecycleTests
         }
     }
 
+    [Test]
+    public void SettingToggleClonesDoNotShareListenersOrInitialValues()
+    {
+        var sourceToggle = compose.PlaybackSyncToggle;
+        int sourceCalls = 0;
+        sourceToggle.onValueChanged.AddListener(_ => sourceCalls++);
+        var factory = typeof(AdeSettingsDialog).GetMethod("CreateSettingToggle", BindingFlags.Static | BindingFlags.NonPublic);
+        var first = (Toggle)factory.Invoke(null, new object[] { source, "First", "One", true });
+        var second = (Toggle)factory.Invoke(null, new object[] { source, "Second", "Two", false });
+        int firstCalls = 0, secondCalls = 0;
+        first.onValueChanged.AddListener(_ => firstCalls++);
+        second.onValueChanged.AddListener(_ => secondCalls++);
+        Assert.IsTrue(first.isOn);
+        Assert.IsFalse(second.isOn);
+        first.isOn = false;
+        second.isOn = true;
+        Assert.AreEqual(0, sourceCalls);
+        Assert.AreEqual(1, firstCalls);
+        Assert.AreEqual(1, secondCalls);
+    }
+
+    [Test]
+    public void HotkeyTypographyIsPreparedDuringMountNotByThemePainting()
+    {
+        var heading = Label("SectionHeading", destination, "Section");
+        var help = Label("Mouse help", destination, "Help");
+        var headings = (IList)typeof(AdeSettingsDialog).GetField("hotkeyHeadings", Members).GetValue(settings);
+        headings.Add(heading);
+        typeof(AdeSettingsDialog).GetField("hotkeyGestureHelp", Members).SetValue(settings, help);
+        Call("PrepareHotkeyTypography");
+        var size = destination.GetComponent<LayoutElement>();
+        Assert.AreEqual(34f, size.preferredHeight);
+        Assert.AreEqual(FontStyles.Bold, heading.fontStyle);
+        Assert.AreEqual(TextWrappingModes.Normal, help.textWrappingMode);
+        size.preferredHeight = 37f;
+        Call("StyleHotkeyGroups");
+        Assert.AreEqual(37f, size.preferredHeight, "Theme painting should not touch layout geometry");
+        Assert.AreEqual(AdeUiTheme.Current.Muted, heading.color);
+        Assert.AreEqual(AdeUiTheme.Current.Text, help.color);
+    }
+
     private object Call(string method, params object[] arguments)
         => typeof(AdeSettingsDialog).GetMethod(method, Members).Invoke(settings, arguments);
 

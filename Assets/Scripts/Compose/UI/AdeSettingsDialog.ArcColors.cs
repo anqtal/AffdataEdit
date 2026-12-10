@@ -68,15 +68,20 @@ namespace Arcade.Compose
             }
         }
 
+        private void SyncArcColorSelection()
+        {
+            int mask = ArcadeComposeManager.Instance.ArcadePreference.GetArcColorCycleMask();
+            for (int color = 0; color < arcColorToggles.Length; color++)
+                arcColorToggles[color].SetIsOnWithoutNotify((mask & (1 << color)) != 0);
+        }
+
         private void StyleArcColorSettings()
         {
             arcColorHeading.color = AdeUiTheme.Current.Text;
             arcColorHint.color = AdeUiTheme.Current.Muted;
-            int mask = ArcadeComposeManager.Instance.ArcadePreference.GetArcColorCycleMask();
             for (int color = 0; color < arcColorToggles.Length; color++)
             {
                 var toggle = arcColorToggles[color];
-                toggle.SetIsOnWithoutNotify((mask & (1 << color)) != 0);
                 var image = (Image)toggle.targetGraphic;
                 image.sprite = AdeUiTheme.RoundedSurface; image.type = Image.Type.Sliced;
                 image.color = AdeUiTheme.Current.Input;

@@ -531,179 +531,65 @@ namespace Arcade.Compose
 			DestroyExternalResources(externalSkinDataObjects);
 			SkinDatas skinData = new SkinDatas();
 
-			skinData.SongInfo = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "SongInfo.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.SongInfo);
-			skinData.ProgressGlow = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "ProgressGlow.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ProgressGlow);
-			skinData.UnknownCover = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "UnknownCover.jpg"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.UnknownCover);
+			skinData.SongInfo = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "SongInfo.png"), rawDefaultData.SongInfo);
+			skinData.ProgressGlow = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "ProgressGlow.png"), rawDefaultData.ProgressGlow);
+			skinData.UnknownCover = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "UnknownCover.jpg"), rawDefaultData.UnknownCover);
 
-			skinData.DifficultyPast = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Past.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.DifficultyPast);
-			skinData.DifficultyPresent = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Present.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.DifficultyPresent);
-			skinData.DifficultyFuture = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Future.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.DifficultyFuture);
-			skinData.DifficultyBeyond = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Beyond.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.DifficultyBeyond);
-			skinData.DifficultyEternal = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Eternal.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.DifficultyEternal);
+			skinData.DifficultyPast = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Past.png"), rawDefaultData.DifficultyPast);
+			skinData.DifficultyPresent = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Present.png"), rawDefaultData.DifficultyPresent);
+			skinData.DifficultyFuture = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Future.png"), rawDefaultData.DifficultyFuture);
+			skinData.DifficultyBeyond = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Beyond.png"), rawDefaultData.DifficultyBeyond);
+			skinData.DifficultyEternal = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Difficulties", "Eternal.png"), rawDefaultData.DifficultyEternal);
 
-			skinData.Pause = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "PlayPause", "Pause.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.Pause);
-			skinData.PausePressed = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "PlayPause", "PausePressed.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.PausePressed);
-			skinData.Play = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "PlayPause", "Play.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.Play);
-			skinData.PlayPressed = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "PlayPause", "PlayPressed.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.PlayPressed);
+			skinData.Pause = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "PlayPause", "Pause.png"), rawDefaultData.Pause);
+			skinData.PausePressed = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "PlayPause", "PausePressed.png"), rawDefaultData.PausePressed);
+			skinData.Play = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "PlayPause", "Play.png"), rawDefaultData.Play);
+			skinData.PlayPressed = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "PlayPause", "PlayPressed.png"), rawDefaultData.PlayPressed);
 
-			skinData.DialogTop = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "DialogTop.png"), (path) =>
-			{
-				return Load9SliceSprite(path, new Vector4(36, 0, 40, 0), externalSkinDataObjects);
-			}, rawDefaultData.DialogTop);
-			skinData.DialogBackground = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "DialogBackground.png"), (path) =>
-			{
-				return Load9SliceSprite(path, new Vector4(36, 60, 40, 0), externalSkinDataObjects);
-			}, rawDefaultData.DialogBackground);
+			skinData.DialogTop = LoadLabelled9SliceSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "DialogTop.png"), new Vector4(36, 0, 40, 0), rawDefaultData.DialogTop);
+			skinData.DialogBackground = LoadLabelled9SliceSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "DialogBackground.png"), new Vector4(36, 60, 40, 0), rawDefaultData.DialogBackground);
 
-			skinData.ButtonSingle = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonSingle.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonSingle);
-			skinData.ButtonSinglePressed = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonSinglePressed.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonSinglePressed);
-			skinData.ButtonSingleDisabled = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonSingleDisabled.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonSingleDisabled);
+			skinData.ButtonSingle = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonSingle.png"), rawDefaultData.ButtonSingle);
+			skinData.ButtonSinglePressed = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonSinglePressed.png"), rawDefaultData.ButtonSinglePressed);
+			skinData.ButtonSingleDisabled = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonSingleDisabled.png"), rawDefaultData.ButtonSingleDisabled);
 
-			skinData.ButtonDualLeft = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualLeft.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonDualLeft);
-			skinData.ButtonDualLeftPressed = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualLeftPressed.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonDualLeftPressed);
-			skinData.ButtonDualLeftDisabled = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualLeftDisabled.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonDualLeftDisabled);
+			skinData.ButtonDualLeft = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualLeft.png"), rawDefaultData.ButtonDualLeft);
+			skinData.ButtonDualLeftPressed = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualLeftPressed.png"), rawDefaultData.ButtonDualLeftPressed);
+			skinData.ButtonDualLeftDisabled = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualLeftDisabled.png"), rawDefaultData.ButtonDualLeftDisabled);
 
-			skinData.ButtonDualRight = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualRight.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonDualRight);
-			skinData.ButtonDualRightPressed = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualRightPressed.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonDualRightPressed);
-			skinData.ButtonDualRightDisabled = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualRightDisabled.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ButtonDualRightDisabled);
+			skinData.ButtonDualRight = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualRight.png"), rawDefaultData.ButtonDualRight);
+			skinData.ButtonDualRightPressed = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualRightPressed.png"), rawDefaultData.ButtonDualRightPressed);
+			skinData.ButtonDualRightDisabled = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Dialog", "ButtonDualRightDisabled.png"), rawDefaultData.ButtonDualRightDisabled);
 
-			skinData.ShutterLeft = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Shutter", "ShutterLeft.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ShutterLeft);
-			skinData.ShutterRight = LoadLabelled(Path.Combine(SkinFolderPath, "UI", "Shutter", "ShutterRight.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ShutterRight);
+			skinData.ShutterLeft = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Shutter", "ShutterLeft.png"), rawDefaultData.ShutterLeft);
+			skinData.ShutterRight = LoadLabelledSprite(Path.Combine(SkinFolderPath, "UI", "Shutter", "ShutterRight.png"), rawDefaultData.ShutterRight);
 			skinData.ShutterOpen = LoadSound("ShutterOpen.wav");
 			skinData.ShutterClose = LoadSound("ShutterClose.wav");
 
 			skinData.TapSound = LoadSound("Tap.wav");
 			skinData.ArcSound = LoadSound("Arc.wav");
 
-			skinData.TutorialBanner = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Tutorial.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.TutorialBanner);
-			skinData.BackgroundDarken = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "BackgroundDarken.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.BackgroundDarken);
+			skinData.TutorialBanner = LoadLabelledSprite(Path.Combine(SkinFolderPath, "Playfield", "Tutorial.png"), rawDefaultData.TutorialBanner);
+			skinData.BackgroundDarken = LoadLabelledSprite(Path.Combine(SkinFolderPath, "Playfield", "BackgroundDarken.png"), rawDefaultData.BackgroundDarken);
 
-			skinData.SkyInputLabel = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "SkyInput", "SkyInputLabel.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.SkyInputLabel);
-			skinData.SkyInputLine = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "SkyInput", "SkyInputLine.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.SkyInputLine);
+			skinData.SkyInputLabel = LoadLabelledSprite(Path.Combine(SkinFolderPath, "Playfield", "SkyInput", "SkyInputLabel.png"), rawDefaultData.SkyInputLabel);
+			skinData.SkyInputLine = LoadLabelledSprite(Path.Combine(SkinFolderPath, "Playfield", "SkyInput", "SkyInputLine.png"), rawDefaultData.SkyInputLine);
 
-			skinData.TrackLaneDivider = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Track", "TrackLaneDivider.png"), (path) =>
-			{
-				return LoadPivotSprite(path, new Vector2(0.5f, 0.0f), externalSkinDataObjects);
-			}, rawDefaultData.TrackLaneDivider);
-			skinData.LaneHit = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Track", "LaneHit.png"), (path) =>
-			{
-				return LoadPivotSprite(path, new Vector2(0.0f, 0.0f), externalSkinDataObjects);
-			}, rawDefaultData.LaneHit);
+			skinData.TrackLaneDivider = LoadLabelledPivotSprite(Path.Combine(SkinFolderPath, "Playfield", "Track", "TrackLaneDivider.png"), new Vector2(0.5f, 0.0f), rawDefaultData.TrackLaneDivider);
+			skinData.LaneHit = LoadLabelledPivotSprite(Path.Combine(SkinFolderPath, "Playfield", "Track", "LaneHit.png"), new Vector2(0.0f, 0.0f), rawDefaultData.LaneHit);
 
-			skinData.ParticleSfxTap = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Particle", "ParticleSfxTap.png"), (path) =>
-			{
-				return LoadTexture2D(path, externalSkinDataObjects);
-			}, rawDefaultData.ParticleSfxTap);
+			skinData.ParticleSfxTap = LoadLabelledTexture(Path.Combine(SkinFolderPath, "Playfield", "Particle", "ParticleSfxTap.png"), rawDefaultData.ParticleSfxTap);
 
-			skinData.ParticleArc = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Particle", "ParticleArc.png"), (path) =>
-			{
-				return LoadTexture2D(path, externalSkinDataObjects);
-			}, rawDefaultData.ParticleArc);
+			skinData.ParticleArc = LoadLabelledTexture(Path.Combine(SkinFolderPath, "Playfield", "Particle", "ParticleArc.png"), rawDefaultData.ParticleArc);
 
-			skinData.ArcCap = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcCap.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ArcCap);
+			skinData.ArcCap = LoadLabelledSprite(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcCap.png"), rawDefaultData.ArcCap);
 
-			skinData.ArcTapShadow = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcTapShadow.png"), (path) =>
-			{
-				return LoadNormalSprite(path, externalSkinDataObjects);
-			}, rawDefaultData.ArcTapShadow);
+			skinData.ArcTapShadow = LoadLabelledSprite(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcTapShadow.png"), rawDefaultData.ArcTapShadow);
 
-			skinData.HeightIndicator = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Note", "HeightIndicator.png"), (path) =>
-			{
-				return LoadPivotSprite(path, new Vector2(0.5f, 0.0f), externalSkinDataObjects);
-			}, rawDefaultData.HeightIndicator);
+			skinData.HeightIndicator = LoadLabelledPivotSprite(Path.Combine(SkinFolderPath, "Playfield", "Note", "HeightIndicator.png"), new Vector2(0.5f, 0.0f), rawDefaultData.HeightIndicator);
 
-			skinData.ArcBody = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcBody", "ArcBody.png"), (path) =>
-			{
-				return LoadTexture2D(path, externalSkinDataObjects);
-			}, rawDefaultData.ArcBody);
-			skinData.ArcBodyHighlight = LoadLabelled(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcBody", "ArcBodyHighlight.png"), (path) =>
-			{
-				return LoadTexture2D(path, externalSkinDataObjects);
-			}, rawDefaultData.ArcBodyHighlight);
+			skinData.ArcBody = LoadLabelledTexture(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcBody", "ArcBody.png"), rawDefaultData.ArcBody);
+			skinData.ArcBodyHighlight = LoadLabelledTexture(Path.Combine(SkinFolderPath, "Playfield", "Note", "ArcBody", "ArcBodyHighlight.png"), rawDefaultData.ArcBodyHighlight);
 
             skinData.SfxArcTapModel = new Labelled<Mesh> { value = Arcade.Gameplay.ArcNoteMeshes.Sfx, label = "Generated" };
 
@@ -1111,6 +997,18 @@ namespace Arcade.Compose
 			return themeSideData;
 		}
 
+		private Labelled<Sprite> LoadLabelledSprite(string path, Sprite fallback) =>
+			LoadLabelled(path, p => LoadNormalSprite(p, externalSkinDataObjects), fallback);
+
+		private Labelled<Sprite> LoadLabelledPivotSprite(string path, Vector2 pivot, Sprite fallback) =>
+			LoadLabelled(path, p => LoadPivotSprite(p, pivot, externalSkinDataObjects), fallback);
+
+		private Labelled<Sprite> LoadLabelled9SliceSprite(string path, Vector4 border, Sprite fallback) =>
+			LoadLabelled(path, p => Load9SliceSprite(p, border, externalSkinDataObjects), fallback);
+
+		private Labelled<Texture2D> LoadLabelledTexture(string path, Texture2D fallback) =>
+			LoadLabelled(path, p => LoadTexture2D(p, externalSkinDataObjects), fallback);
+
 		private delegate T Loader<T>(string path);
 		private Labelled<T> LoadLabelledWithFallback<T>(string folder, string name, string extension, Loader<T> loader, Labelled<T> fallback)
 		{
@@ -1210,11 +1108,11 @@ namespace Arcade.Compose
 		private Sprite LoadWarpRepeatPivotFullRectSprite(string path, Vector2 pivot, List<UnityEngine.Object> resourceList)
 		{
 			Texture2D texture = LoadTexture2D(path, resourceList);
-			texture.wrapMode = TextureWrapMode.Repeat;
 			if (texture == null)
 			{
 				return null;
 			}
+			texture.wrapMode = TextureWrapMode.Repeat;
 			Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), pivot, 100, 1, SpriteMeshType.FullRect);
 			resourceList.Add(sprite);
 			sprite.name = path;

@@ -147,13 +147,20 @@ namespace Arcade.Compose
             rows.Add(new BorrowedRow { Row = row, Parent = row.parent, Index = row.GetSiblingIndex(), Page = page });
         }
 
-        private void BuildLocalModeSetting(Transform parent)
+        private static Toggle CreateSettingToggle(Transform parent, string name, string title, bool initial)
         {
             var template = ArcadeComposeManager.Instance.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "LocalMode");
-            row.GetComponentInChildren<TMP_Text>(true).text = "本地模式";
+            var row = AdeUiKit.CloneRow(template, parent, name);
+            row.GetComponentInChildren<TMP_Text>(true).text = title;
             var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(AdeStorage.LocalOnly);
+            toggle.SetIsOnWithoutNotify(initial);
+            return toggle;
+        }
+
+        private void BuildLocalModeSetting(Transform parent)
+        {
+            var toggle = CreateSettingToggle(parent, "LocalMode", "本地模式",
+                AdeStorage.LocalOnly);
             toggle.onValueChanged.AddListener(value =>
             {
                 if (!AdeSettings.SetLocalMode(value)) toggle.SetIsOnWithoutNotify(AdeStorage.LocalOnly);
@@ -171,11 +178,8 @@ namespace Arcade.Compose
         private void BuildTapWidthSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "EnableTapWidthEditing");
-            row.GetComponentInChildren<TMP_Text>(true).text = "允许编辑地键宽度";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.EnableTapWidthEditing);
+            var toggle = CreateSettingToggle(parent, "EnableTapWidthEditing", "允许编辑地键宽度",
+                compose.ArcadePreference.EnableTapWidthEditing);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.EnableTapWidthEditing = value;
@@ -187,11 +191,8 @@ namespace Arcade.Compose
         private void BuildArcGroupSelectionSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "LegacyArcGroupSelection");
-            row.GetComponentInChildren<TMP_Text>(true).text = "Ctrl 单击已选 Arc 切换整组（旧版）";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.LegacyArcGroupSelection);
+            var toggle = CreateSettingToggle(parent, "LegacyArcGroupSelection", "Ctrl 单击已选 Arc 切换整组（旧版）",
+                compose.ArcadePreference.LegacyArcGroupSelection);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.LegacyArcGroupSelection = value;
@@ -203,11 +204,8 @@ namespace Arcade.Compose
         private void BuildCoordinatePrecisionSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "LowPrecisionArcAndSlide");
-            row.GetComponentInChildren<TMP_Text>(true).text = "Arc / Slide 低精度（最多两位）";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.LowPrecisionArcAndSlide);
+            var toggle = CreateSettingToggle(parent, "LowPrecisionArcAndSlide", "Arc / Slide 低精度（最多两位）",
+                compose.ArcadePreference.LowPrecisionArcAndSlide);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.LowPrecisionArcAndSlide = value;
@@ -220,11 +218,8 @@ namespace Arcade.Compose
         private void BuildPasteTimingSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "FixNotesTimeOnPaste");
-            row.GetComponentInChildren<TMP_Text>(true).text = "在粘贴时修正时间";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.FixNotesTimeOnPaste);
+            var toggle = CreateSettingToggle(parent, "FixNotesTimeOnPaste", "在粘贴时修正时间",
+                compose.ArcadePreference.FixNotesTimeOnPaste);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.FixNotesTimeOnPaste = value;
@@ -279,11 +274,8 @@ namespace Arcade.Compose
         private void BuildHitTypeSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "ShowJudgementDetails");
-            row.GetComponentInChildren<TMP_Text>(true).text = "显示判定详情";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.ShowJudgementDetails);
+            var toggle = CreateSettingToggle(parent, "ShowJudgementDetails", "显示判定详情",
+                compose.ArcadePreference.ShowJudgementDetails);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.ShowJudgementDetails = value;
@@ -294,20 +286,15 @@ namespace Arcade.Compose
         private void BuildFullPlaybackSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "FullPlaybackResult");
-            row.GetComponentInChildren<TMP_Text>(true).text = "完整播放时显示结算动画";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.FullPlaybackResult);
+            var toggle = CreateSettingToggle(parent, "FullPlaybackResult", "完整播放时显示结算动画",
+                compose.ArcadePreference.FullPlaybackResult);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.FullPlaybackResult = value;
                 compose.SavePreferences();
             });
-            var recallRow = AdeUiKit.CloneRow(template, parent, "FullPlaybackRecallEffect");
-            recallRow.GetComponentInChildren<TMP_Text>(true).text = "完整播放末键使用 FR 特效";
-            var recallToggle = recallRow.GetComponentInChildren<Toggle>(true);
-            recallToggle.SetIsOnWithoutNotify(compose.ArcadePreference.FullPlaybackRecallEffect);
+            var recallToggle = CreateSettingToggle(parent, "FullPlaybackRecallEffect", "完整播放末键使用 FR 特效",
+                compose.ArcadePreference.FullPlaybackRecallEffect);
             recallToggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.FullPlaybackRecallEffect = value;
@@ -318,11 +305,8 @@ namespace Arcade.Compose
         private void BuildSpectrumSetting(Transform parent)
         {
             var compose = ArcadeComposeManager.Instance;
-            var template = compose.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
-            var row = AdeUiKit.CloneRow(template, parent, "ShowSpectrum");
-            row.GetComponentInChildren<TMP_Text>(true).text = "显示频谱";
-            var toggle = row.GetComponentInChildren<Toggle>(true);
-            toggle.SetIsOnWithoutNotify(compose.ArcadePreference.ShowSpectrum);
+            var toggle = CreateSettingToggle(parent, "ShowSpectrum", "显示频谱",
+                compose.ArcadePreference.ShowSpectrum);
             toggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.ShowSpectrum = value;
@@ -349,10 +333,8 @@ namespace Arcade.Compose
                 brightness.SetValueWithoutNotify(value);
                 compose.SavePreferences();
             };
-            var logRow = AdeUiKit.CloneRow(template, parent, "SpectrumLogScale");
-            logRow.GetComponentInChildren<TMP_Text>(true).text = "频谱对数频率轴";
-            var logToggle = logRow.GetComponentInChildren<Toggle>(true);
-            logToggle.SetIsOnWithoutNotify(compose.ArcadePreference.SpectrumLogScale);
+            var logToggle = CreateSettingToggle(parent, "SpectrumLogScale", "频谱对数频率轴",
+                compose.ArcadePreference.SpectrumLogScale);
             logToggle.onValueChanged.AddListener(value =>
             {
                 compose.ArcadePreference.SpectrumLogScale = value;
@@ -571,6 +553,7 @@ namespace Arcade.Compose
         {
             if (mounted) return;
             MountRows();
+            PrepareHotkeyTypography();
             darkToggle.transform.parent.SetAsFirstSibling();
             hotkeyPresetRow.SetAsFirstSibling();
             if (accountAction) accountAction.transform.parent.SetAsLastSibling();
@@ -609,7 +592,8 @@ namespace Arcade.Compose
             for (int i = 0; i < pages.Length; i++) pages[i].parent.parent.gameObject.SetActive(i == (int)page);
             sources[(int)page]?.OnOpen?.Invoke();
             if (page == Page.Account) AdeAccountManager.Instance.PrepareSettingsView();
-            Style();
+            ApplyAppearance(); // Mount runs before the dialog's opening animation activates its view.
+            SyncLiveSettings();
             ScrollToTop(page).Forget();
         }
 
@@ -637,8 +621,19 @@ namespace Arcade.Compose
         {
             if (!dialog) return;
             var canvas = ArcadeComposeManager.Instance.EditorCanvas.rect;
-            view.sizeDelta = new Vector2(Mathf.Min(1060, canvas.width - 100), Mathf.Min(760, canvas.height - 100));
+            var size = new Vector2(Mathf.Min(1060, canvas.width - 100), Mathf.Min(760, canvas.height - 100));
+            if (view.sizeDelta != size) view.sizeDelta = size;
             if (!dialog.View.activeSelf) return;
+            SyncLiveSettings();
+        }
+
+        // These values may change without opening settings or changing the theme.
+        private void SyncLiveSettings()
+        {
+            darkToggle?.SetIsOnWithoutNotify(AdeUiTheme.Dark);
+            dragModeDropdown?.SetValueWithoutNotify((int)Editing.AdeDragEdit.Instance.Mode);
+            StyleHotkeyPreset();
+            SyncArcColorSelection();
             var source = (AdeDualDialog)sources[(int)Page.Account];
             if (source)
             {
@@ -647,7 +642,6 @@ namespace Arcade.Compose
                 accountAction.interactable = source.RightButton.interactable;
                 accountAction.image.sprite = source.RightButton.image.sprite;
             }
-            Style();
         }
 
         // The audio-buffer note reads as a caption (smaller, muted), like other explanatory text.
@@ -662,17 +656,21 @@ namespace Arcade.Compose
             hint.color = AdeUiTheme.Current.Muted;
         }
 
-        private void Style()
+        // The theme's coalesced sweep calls this after styling the common controls;
+        // opening/switching pages also updates our own navigation immediately.
+        internal void RefreshVisibleAppearance()
+        {
+            if (mounted && dialog && dialog.View.activeSelf) ApplyAppearance();
+        }
+
+        private void ApplyAppearance()
         {
             bool dark = AdeUiTheme.Dark;
-            darkToggle?.SetIsOnWithoutNotify(dark);
-            dragModeDropdown?.SetValueWithoutNotify((int)Editing.AdeDragEdit.Instance.Mode);
             StyleAppearance();
             StyleStorage();
             StyleArcColorSettings();
             StyleAbout();
             StyleHotkeyGroups();
-            StyleHotkeyPreset();
             StyleContextMenu();
             StyleAudioHint();
             StyleSpectrum();

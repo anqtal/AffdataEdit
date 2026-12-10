@@ -54,6 +54,37 @@ public class AdeContextMenuStateTests
     }
 
     [Test]
+    public void PersistedStateIdsAndAllCapabilityCombinationsStayStable()
+    {
+        var stateNames = new[] { "Create", "Normal", "NormalSelected", "CreateSelected",
+            "NormalTap", "NormalTapSnap", "NormalHold", "NormalHoldSnap", "NormalSlide", "NormalSlideSnap",
+            "NormalArc", "NormalArcSnap", "NormalTrace", "NormalTraceSnap", "CreateSelectedBasic",
+            "CreateSelectedConvert", "Operation", "ArcOptions", "ArcSiOptions", "ArcSoOptions", "ArcColorOptions" };
+        for (int index = 0; index < stateNames.Length; index++)
+            Assert.AreEqual(stateNames[index], Enum.GetName(typeof(ContextMenuState), index));
+
+        var resolve = typeof(AdeMarkingMenuManager).GetMethod("ResolveContextMenuState", BindingFlags.Static | BindingFlags.NonPublic);
+        foreach (bool create in new[] { false, true })
+        foreach (bool selected in new[] { false, true })
+        foreach (bool flip in new[] { false, true })
+        foreach (bool convert in new[] { false, true })
+        foreach (bool trace in new[] { false, true })
+        foreach (bool snap in new[] { false, true })
+        {
+            int kind = trace ? 4 : flip && convert ? 3 : flip ? 2 : convert ? 1 : 0;
+            var expected = !selected ? (create ? ContextMenuState.Create : ContextMenuState.Normal)
+                : create ? (convert ? ContextMenuState.CreateSelectedConvert : ContextMenuState.CreateSelectedBasic)
+                : (ContextMenuState)(4 + 2 * kind + (snap ? 1 : 0));
+            var actual = (ContextMenuState)resolve.Invoke(null, new object[] { create, selected, flip, convert, trace, snap });
+            Assert.AreEqual(expected, actual);
+        }
+        CollectionAssert.AreEqual(AdeMarkingMenuManager.EditableStates(false).Concat(new[]
+        {
+            ContextMenuState.ArcSiOptions, ContextMenuState.ArcSoOptions, ContextMenuState.ArcColorOptions
+        }), AdeMarkingMenuManager.EditableStates(true));
+    }
+
+    [Test]
     public void ExistingPreferencesAreCopiedToNewStatesWithoutSharingMutableLists()
     {
         var custom = new ContextMenuCustomization();

@@ -9,11 +9,11 @@ namespace Arcade.Compose
     public enum ContextMenuState
     {
         // Preserve the original numeric values for preference migration.
-        Create, Normal, NormalSelected, CreateSelected,
-        NormalTap, NormalTapSnap, NormalHold, NormalHoldSnap, NormalSlide, NormalSlideSnap,
-        NormalArc, NormalArcSnap, NormalTrace, NormalTraceSnap,
-        CreateSelectedBasic, CreateSelectedConvert, Operation,
-        ArcOptions, ArcSiOptions, ArcSoOptions, ArcColorOptions
+        Create = 0, Normal = 1, NormalSelected = 2, CreateSelected = 3,
+        NormalTap = 4, NormalTapSnap = 5, NormalHold = 6, NormalHoldSnap = 7, NormalSlide = 8, NormalSlideSnap = 9,
+        NormalArc = 10, NormalArcSnap = 11, NormalTrace = 12, NormalTraceSnap = 13,
+        CreateSelectedBasic = 14, CreateSelectedConvert = 15, Operation = 16,
+        ArcOptions = 17, ArcSiOptions = 18, ArcSoOptions = 19, ArcColorOptions = 20
     }
 
     public enum ContextMenuGroup
@@ -131,33 +131,71 @@ namespace Arcade.Compose
 
         private static readonly string[] NormalSelectedExtraIds = { "mirror-y", "horizontal-cut", "convert-slide" };
 
-        internal static ContextMenuState LegacyContextState(ContextMenuState state)
+        [Flags]
+        private enum SelectionActions { None = 0, Flip = 1, Convert = 2, TraceCut = 4, Snap = 8, All = Flip | Convert | TraceCut | Snap }
+
+        private sealed class StateDefinition
         {
-            if ((int)state >= (int)ContextMenuState.NormalTap && (int)state <= (int)ContextMenuState.NormalTraceSnap) return ContextMenuState.NormalSelected;
-            if (state == ContextMenuState.CreateSelectedBasic || state == ContextMenuState.CreateSelectedConvert) return ContextMenuState.CreateSelected;
-            return state;
+            public readonly ContextMenuState State, Legacy;
+            public readonly ContextMenuGroup Group;
+            public readonly string Title;
+            public readonly bool Editable, VerticalOnly;
+            public readonly SelectionActions? Actions;
+
+            public StateDefinition(ContextMenuState state, ContextMenuGroup group, string title,
+                ContextMenuState? legacy = null, SelectionActions? actions = null, bool verticalOnly = false, bool editable = true)
+            {
+                State = state; Group = group; Title = title; Legacy = legacy ?? state;
+                Actions = actions; VerticalOnly = verticalOnly; Editable = editable;
+            }
+
+            public static StateDefinition Selected(ContextMenuState state, string title, SelectionActions actions)
+                => new StateDefinition(state, (actions & SelectionActions.Snap) != 0
+                    ? ContextMenuGroup.NormalSelectedGrid : ContextMenuGroup.NormalSelectedNoGrid,
+                    title, ContextMenuState.NormalSelected, actions);
         }
 
-        public static List<ContextMenuState> EditableStates(bool vertical)
+        // Explicit rows share state names, settings groups, migration and runtime
+        // capabilities. Neither adding a state nor reordering this table renumbers preferences.
+        private static readonly StateDefinition[] StateCatalog =
         {
-            var states = new List<ContextMenuState> { ContextMenuState.Normal, ContextMenuState.Create };
-            for (int i = (int)ContextMenuState.NormalTap; i <= (int)ContextMenuState.NormalTraceSnap; i++) states.Add((ContextMenuState)i);
-            states.AddRange(new[] { ContextMenuState.CreateSelectedBasic, ContextMenuState.CreateSelectedConvert, ContextMenuState.Operation, ContextMenuState.ArcOptions });
-            if (vertical) states.AddRange(new[] { ContextMenuState.ArcSiOptions, ContextMenuState.ArcSoOptions, ContextMenuState.ArcColorOptions });
-            return states;
-        }
+            new StateDefinition(ContextMenuState.Normal, ContextMenuGroup.NormalUnselected, "未选中"),
+            new StateDefinition(ContextMenuState.Create, ContextMenuGroup.ClickToCreate, "未选中"),
+            StateDefinition.Selected(ContextMenuState.NormalTap, "Tap / ArcTap", SelectionActions.None),
+            StateDefinition.Selected(ContextMenuState.NormalTapSnap, "Tap / ArcTap", SelectionActions.Snap),
+            StateDefinition.Selected(ContextMenuState.NormalHold, "Hold · 转Slide", SelectionActions.Convert),
+            StateDefinition.Selected(ContextMenuState.NormalHoldSnap, "Hold · 转Slide", SelectionActions.Convert | SelectionActions.Snap),
+            StateDefinition.Selected(ContextMenuState.NormalSlide, "Slide · 上下翻转", SelectionActions.Flip),
+            StateDefinition.Selected(ContextMenuState.NormalSlideSnap, "Slide · 上下翻转", SelectionActions.Flip | SelectionActions.Snap),
+            StateDefinition.Selected(ContextMenuState.NormalArc, "Arc / Hold+Slide", SelectionActions.Flip | SelectionActions.Convert),
+            StateDefinition.Selected(ContextMenuState.NormalArcSnap, "Arc / Hold+Slide", SelectionActions.Flip | SelectionActions.Convert | SelectionActions.Snap),
+            StateDefinition.Selected(ContextMenuState.NormalTrace, "含黑线 · 水平剪切", SelectionActions.Flip | SelectionActions.Convert | SelectionActions.TraceCut),
+            StateDefinition.Selected(ContextMenuState.NormalTraceSnap, "含黑线 · 水平剪切", SelectionActions.All),
+            new StateDefinition(ContextMenuState.CreateSelectedBasic, ContextMenuGroup.ClickToCreate, "已选中 · 无转Slide", ContextMenuState.CreateSelected),
+            new StateDefinition(ContextMenuState.CreateSelectedConvert, ContextMenuGroup.ClickToCreate, "已选中 · 可转Slide", ContextMenuState.CreateSelected),
+            new StateDefinition(ContextMenuState.Operation, ContextMenuGroup.Operation, "取消操作 / 网格"),
+            new StateDefinition(ContextMenuState.ArcOptions, ContextMenuGroup.ArcSubMenus, "Arc 属性"),
+            new StateDefinition(ContextMenuState.ArcSiOptions, ContextMenuGroup.ArcSubMenus, "Si 选项", verticalOnly: true),
+            new StateDefinition(ContextMenuState.ArcSoOptions, ContextMenuGroup.ArcSubMenus, "So 选项", verticalOnly: true),
+            new StateDefinition(ContextMenuState.ArcColorOptions, ContextMenuGroup.ArcSubMenus, "更多颜色", verticalOnly: true),
+            // Old preference pages remain migration templates, but are not selectable pages.
+            new StateDefinition(ContextMenuState.NormalSelected, ContextMenuGroup.NormalSelectedNoGrid, nameof(ContextMenuState.NormalSelected), editable: false),
+            new StateDefinition(ContextMenuState.CreateSelected, ContextMenuGroup.ClickToCreate, nameof(ContextMenuState.CreateSelected), editable: false)
+        };
+
+        private static readonly Dictionary<ContextMenuState, StateDefinition> StatesById = StateCatalog.ToDictionary(d => d.State);
+
+        private static StateDefinition Describe(ContextMenuState state)
+            => StatesById.TryGetValue(state, out var definition) ? definition : null;
+
+        internal static ContextMenuState LegacyContextState(ContextMenuState state) => Describe(state)?.Legacy ?? state;
+
+        public static List<ContextMenuState> EditableStates(bool vertical) => StateCatalog
+            .Where(d => d.Editable && (!d.VerticalOnly || vertical))
+            .Select(d => d.State).ToList();
 
         public static ContextMenuGroup ContextGroupFor(ContextMenuState state)
-        {
-            if (state == ContextMenuState.Normal) return ContextMenuGroup.NormalUnselected;
-            if (state == ContextMenuState.Create || state == ContextMenuState.CreateSelected
-                || state == ContextMenuState.CreateSelectedBasic || state == ContextMenuState.CreateSelectedConvert)
-                return ContextMenuGroup.ClickToCreate;
-            if (state == ContextMenuState.Operation) return ContextMenuGroup.Operation;
-            if ((int)state >= (int)ContextMenuState.ArcOptions) return ContextMenuGroup.ArcSubMenus;
-            int index = (int)state - (int)ContextMenuState.NormalTap;
-            return index >= 0 && index % 2 == 1 ? ContextMenuGroup.NormalSelectedGrid : ContextMenuGroup.NormalSelectedNoGrid;
-        }
+            => Describe(state)?.Group ?? ContextMenuGroup.NormalSelectedNoGrid;
 
         public static List<ContextMenuGroup> EditableGroups(bool vertical) => EditableStates(vertical)
             .Select(ContextGroupFor).Distinct().OrderBy(group => (int)group).ToList();
@@ -179,31 +217,18 @@ namespace Arcade.Compose
             }
         }
 
-        public static string ContextStateTitle(ContextMenuState state)
-        {
-            switch (state)
-            {
-                case ContextMenuState.Normal:
-                case ContextMenuState.Create: return "未选中";
-                case ContextMenuState.CreateSelectedBasic: return "已选中 · 无转Slide";
-                case ContextMenuState.CreateSelectedConvert: return "已选中 · 可转Slide";
-                case ContextMenuState.Operation: return "取消操作 / 网格";
-                case ContextMenuState.ArcOptions: return "Arc 属性";
-                case ContextMenuState.ArcSiOptions: return "Si 选项";
-                case ContextMenuState.ArcSoOptions: return "So 选项";
-                case ContextMenuState.ArcColorOptions: return "更多颜色";
-            }
-            int index = (int)state - (int)ContextMenuState.NormalTap;
-            string[] capabilities = { "Tap / ArcTap", "Hold · 转Slide", "Slide · 上下翻转", "Arc / Hold+Slide", "含黑线 · 水平剪切" };
-            return index >= 0 && index < 10 ? capabilities[index / 2] : state.ToString();
-        }
+        public static string ContextStateTitle(ContextMenuState state) => Describe(state)?.Title ?? state.ToString();
 
         internal static ContextMenuState ResolveContextMenuState(bool create, bool selected, bool flip, bool convert, bool trace, bool snap)
         {
             if (!selected) return create ? ContextMenuState.Create : ContextMenuState.Normal;
             if (create) return convert ? ContextMenuState.CreateSelectedConvert : ContextMenuState.CreateSelectedBasic;
-            int capability = trace ? 4 : flip && convert ? 3 : flip ? 2 : convert ? 1 : 0;
-            return (ContextMenuState)((int)ContextMenuState.NormalTap + capability * 2 + (snap ? 1 : 0));
+            // Trace implies the full set of editing actions even when other
+            // provider flags were not individually present (legacy classification).
+            var actions = trace ? SelectionActions.TraceCut | SelectionActions.Flip | SelectionActions.Convert
+                : (flip ? SelectionActions.Flip : SelectionActions.None) | (convert ? SelectionActions.Convert : SelectionActions.None);
+            if (snap) actions |= SelectionActions.Snap;
+            return Array.Find(StateCatalog, d => d.Actions == actions).State;
         }
 
         public ContextMenuCustomization Customization
@@ -236,7 +261,7 @@ namespace Arcade.Compose
         // for the selected note type. Runtime availability still comes from the providers.
         public List<MenuChoice> GetMenuChoices(ContextMenuState state, bool vertical)
         {
-            if ((int)state >= (int)ContextMenuState.ArcOptions) return GetSubMenuChoices(state, vertical);
+            if (ContextGroupFor(state) == ContextMenuGroup.ArcSubMenus) return GetSubMenuChoices(state, vertical);
             var choices = new List<MenuChoice>();
             var create = AdeClickToCreate.Instance;
             var legacy = LegacyContextState(state);
@@ -301,15 +326,11 @@ namespace Arcade.Compose
             }
             if (legacy == ContextMenuState.NormalSelected)
             {
-                int capability = (int)state - (int)ContextMenuState.NormalTap;
-                if (capability >= 0 && capability < 10)
-                {
-                    int kind = capability / 2;
-                    choices.RemoveAll(c => c.Id == "snap-time" && capability % 2 == 0
-                        || c.Id == "horizontal-cut" && kind != 4
-                        || c.Id == "mirror-y" && kind != 2 && kind != 3 && kind != 4
-                        || c.Id == "convert-slide" && kind != 1 && kind != 3 && kind != 4);
-                }
+                if (Describe(state)?.Actions is SelectionActions actions)
+                    choices.RemoveAll(c => c.Id == "snap-time" && (actions & SelectionActions.Snap) == 0
+                        || c.Id == "horizontal-cut" && (actions & SelectionActions.TraceCut) == 0
+                        || c.Id == "mirror-y" && (actions & SelectionActions.Flip) == 0
+                        || c.Id == "convert-slide" && (actions & SelectionActions.Convert) == 0);
                 foreach (var choice in choices.Where(c => c.Id == "mirror-x"))
                 {
                     choice.Item.StartupText = "镜像";
