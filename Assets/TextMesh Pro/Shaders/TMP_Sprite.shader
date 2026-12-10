@@ -114,7 +114,8 @@ Shader "TextMeshPro/Sprite"
 
 			fixed4 frag(v2f IN) : SV_Target
 			{
-				half4 color = (tex2D(_MainTex, IN.texcoord) + _TextureSampleAdd) * IN.color;
+				half4 color = tex2D(_MainTex, IN.texcoord) + _TextureSampleAdd;
+				color = ApplyHudDissolveSprite(color, IN.vertex.xy) * IN.color;
 
                 #if UNITY_UI_CLIP_RECT
 				half2 m = saturate((_ClipRect.zw - _ClipRect.xy - abs(IN.mask.xy)) * IN.mask.zw);
@@ -125,7 +126,7 @@ Shader "TextMeshPro/Sprite"
 					clip (color.a - 0.001);
 				#endif
 
-				return ApplyHudDissolve(color, IN.vertex.xy, false);
+				return color;
 			}
 		    ENDCG
 		}

@@ -64,6 +64,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
                 fixed4 outline : COLOR1;
                 float2 uv : TEXCOORD0;
                 float4 mask : TEXCOORD1;
+                half4 hudRim : TEXCOORD2;
             };
 
             sampler2D _MainTex;
@@ -83,6 +84,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
                 output.vertex = UnityObjectToClipPos(input.vertex);
                 if (_UIVertexColorAlwaysGammaSpace && !IsGammaSpace())
                     input.color.rgb = UIGammaToLinear(input.color.rgb);
+                output.hudRim = half4(input.color.rgb * input.color.a, input.color.a);
                 output.face = input.color * _FaceColor;
                 output.outline = _OutlineColor;
                 output.outline.a *= input.color.a;
@@ -104,6 +106,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
                 fixed4 color = lerp(input.outline, input.face, coverage.a);
                 color.a *= max(coverage.r, coverage.a);
                 color.rgb *= color.a;
+                color = ApplyHudDissolve(color, input.vertex.xy, input.hudRim);
                 #if UNITY_UI_CLIP_RECT
                 half2 mask = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);
                 color *= mask.x * mask.y;
@@ -111,7 +114,7 @@ Shader "AffdataPlay/UI/TMP Bitmap Text"
                 #if UNITY_UI_ALPHACLIP
                 clip(color.a - 0.001);
                 #endif
-                return ApplyHudDissolve(color, input.vertex.xy, true);
+                return color;
             }
             ENDCG
         }

@@ -105,8 +105,8 @@ Shader "AffdataEdit/UI/Hud Palette"
                 fixed4 color = lerp(_SurfaceColor, _RaisedColor, saturate((shade - 0.0941) / 0.0432));
                 color = lerp(color, _BorderColor, saturate((shade - 0.1373) / 0.1764));
                 color = lerp(color, _TextColor, saturate((shade - 0.3137) / 0.4902));
-                color *= input.face;
                 color.a *= coverage.a;
+                color = ApplyHudDissolveSprite(color, input.vertex.xy) * input.face;
                 color.rgb *= color.a;
                 #if UNITY_UI_CLIP_RECT
                 half2 mask = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);
@@ -115,7 +115,7 @@ Shader "AffdataEdit/UI/Hud Palette"
                 #if UNITY_UI_ALPHACLIP
                 clip(color.a - 0.001);
                 #endif
-                return ApplyHudDissolve(color, input.vertex.xy, true);
+                return color;
             }
             ENDCG
         }

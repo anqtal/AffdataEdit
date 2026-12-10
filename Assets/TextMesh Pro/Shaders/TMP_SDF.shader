@@ -307,6 +307,8 @@ SubShader {
 			faceColor.rgb += glowColor.rgb * glowColor.a;
 		    #endif
 
+		    faceColor = ApplyHudDissolve(faceColor, input.position.xy, half4(input.color.rgb, 1));
+
 		// Alternative implementation to UnityGet2DClipping with support for softness.
 		    #if UNITY_UI_CLIP_RECT
 			half2 m = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);
@@ -317,7 +319,7 @@ SubShader {
 			clip(faceColor.a - 0.001);
 		    #endif
 
-  		    return ApplyHudDissolve(faceColor * input.color.a, input.position.xy, true);
+  		    return faceColor * input.color.a;
 		}
 		ENDCG
 	}

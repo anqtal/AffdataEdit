@@ -110,6 +110,7 @@ SubShader {
 			float4	vertex			: SV_POSITION;
 			fixed4	faceColor		: COLOR;
 			fixed4	outlineColor	: COLOR1;
+			half4	hudRim			: TEXCOORD5;
 			float4	texcoord0		: TEXCOORD0;			// Texture UV, Mask UV
 			half4	param			: TEXCOORD1;			// Scale(x), BiasIn(y), BiasOut(z), Bias(w)
 			half4	mask			: TEXCOORD2;			// Position in clip space(xy), Softness(zw)
@@ -187,6 +188,7 @@ SubShader {
 
 			// Populate structure for pixel shader
 			output.vertex = vPosition;
+			output.hudRim = half4(input.color.rgb * opacity, opacity);
 			output.faceColor = faceColor;
 			output.outlineColor = outlineColor;
 			output.texcoord0 = float4(input.texcoord0.x, input.texcoord0.y, maskUV.x, maskUV.y);
@@ -227,6 +229,8 @@ SubShader {
 			c += float4(_UnderlayColor.rgb * _UnderlayColor.a, _UnderlayColor.a) * (1 - saturate(d - input.underlayParam.y)) * sd * (1 - c.a);
 			#endif
 
+			c = ApplyHudDissolve(c, input.vertex.xy, input.hudRim);
+
 			// Alternative implementation to UnityGet2DClipping with support for softness.
 			#if UNITY_UI_CLIP_RECT
 			half2 m = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);
@@ -241,7 +245,7 @@ SubShader {
 			clip(c.a - 0.001);
 			#endif
 
-			return ApplyHudDissolve(c, input.vertex.xy, true);
+			return c;
 		}
 		ENDCG
 	}
