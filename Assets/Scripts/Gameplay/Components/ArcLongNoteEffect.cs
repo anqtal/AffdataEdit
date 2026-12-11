@@ -28,6 +28,9 @@ namespace Arcade.Gameplay
         private ArcLongNoteParticlePool.Instance instance;
         private bool requested, emitting, played;
         private float stopAt = -1;
+        private Vector3? contactPosition;
+        internal bool FadeOnRelease { get; set; }
+        private static readonly int Opacity = Shader.PropertyToID("_Alpha");
 
         // Emitting or still inside the 200 ms stop delay.
         public bool Active => requested || emitting;
@@ -58,8 +61,15 @@ namespace Arcade.Gameplay
             enabled = requested || emitting;
         }
 
+        internal void PulseAt(Vector3 position)
+        {
+            contactPosition = position;
+            SetEmission(true);
+        }
+
         public void ResetState()
         {
+            contactPosition = null;
             stopAt = -1;
             requested = emitting = played = false;
             Release();
@@ -93,11 +103,13 @@ namespace Arcade.Gameplay
                 instance = pool.Acquire(gameObject.layer);
                 particles = instance.Particles;
                 material = instance.Material;
+                material.SetFloat(Opacity, 1);
                 RefreshSkin();
             }
             // The Arc renderer updates the hit position during Update. Position first,
             // then prewarm/emit, so no particles are born at the prefab's old location.
-            if (FollowTarget != null)
+            if (contactPosition.HasValue) transform.position = contactPosition.Value;
+            else if (FollowTarget != null)
             {
                 var arc = FollowTarget.Arc;
                 if (arc.GroupHide() || (!arc.RenderHead && ArcGameplayManager.Instance.ChartTiming == arc.Timing))
@@ -115,6 +127,14 @@ namespace Arcade.Gameplay
                 if (!main.prewarm) particles.Emit(1);
                 emitting = played = true;
             }
+            if (contactPosition.HasValue)
+            {
+                contactPosition = null;
+                if (FollowTarget == null) SetEmission(false);
+            }
+            // Arc contact holds full opacity for 100 ms, then fades for another 100 ms.
+            if (FadeOnRelease)
+                material.SetFloat(Opacity, stopAt < 0 ? 1 : Mathf.Clamp01((stopAt - Time.time) / .1f));
         }
 
         private void UpdateSimulationSpace()
@@ -157,6 +177,7 @@ namespace Arcade.Gameplay
 
         private void OnDisable()
         {
+            contactPosition = null;
             activeEffects.Remove(this);
             stopAt = -1;
             requested = emitting = false;

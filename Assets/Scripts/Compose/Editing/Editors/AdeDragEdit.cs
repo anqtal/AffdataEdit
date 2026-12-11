@@ -119,7 +119,8 @@ namespace Arcade.Compose.Editing
             var cursor = AdeCursorManager.Instance;
             var camera = cursor.GameplayCamera;
             Vector2 startPointer = Mouse.current.position.ReadValue();
-            if (!TryChooseGroupAnchor(targets, camera, startPointer, out var anchor, out int timing, out var group)) return;
+            if (!TryChooseGroupAnchor(targets, camera, startPointer, !time, out var anchor, out int timing, out var group)) return;
+            float anchorDepthOffset = anchor.z + ArcTimingManager.Instance.CalculatePositionByTiming(timing, group) / 1000f;
             // Arc.Assign deliberately does not assign its child taps. Move each live child once with its own undo command.
             var edits = time ? targets.Concat(targets.OfType<ArcArc>().SelectMany(a => a.ArcTaps)).Distinct().ToArray() : targets;
             var originals = edits.Select(n => (ArcNote)n.Clone()).ToArray();
@@ -151,7 +152,7 @@ namespace Arcade.Compose.Editing
                     if (!IsDragging || !Application.isFocused || Mouse.current == null || ArcGameplayManager.Instance.Chart != sourceChart) return;
                     Vector2 pointer = Mouse.current.position.ReadValue();
                     var ray = camera.ScreenPointToRay(pointer);
-                    float z = -ArcTimingManager.Instance.CalculatePositionByTiming(timing, group) / 1000;
+                    float z = anchorDepthOffset - ArcTimingManager.Instance.CalculatePositionByTiming(timing, group) / 1000f;
                     var display = anchor; display.z = z;
                     int displayTiming = timing;
                     Vector2 positionOffset = default;

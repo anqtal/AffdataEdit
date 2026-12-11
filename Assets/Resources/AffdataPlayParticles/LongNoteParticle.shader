@@ -3,7 +3,7 @@
 	Properties
 	{
 		_MainTex ("Texture", 2D) = "white" {}
-		// _Alpha ("Alpha", Float) = 1.0
+		_Alpha ("Alpha", Range(0,1)) = 1
 	}
 	SubShader
 	{
@@ -55,7 +55,7 @@
 			{
 				fixed4 c = tex2D(_MainTex,i.uv) * i.color;
 				c.rgb *= c.a;
-				// c.a *= _Alpha;
+				c.a *= _Alpha;
 				return c;
 			}
 			ENDCG

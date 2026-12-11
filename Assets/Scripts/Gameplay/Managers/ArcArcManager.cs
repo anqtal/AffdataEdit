@@ -45,10 +45,18 @@ namespace Arcade.Gameplay
         // Hit sounds run on their own cursor at SoundChartTiming (ahead of the drawn time by the visual delay).
         private readonly ArcJudgementCursor<ArcArcTap> soundJudgement = new ArcJudgementCursor<ArcArcTap>();
         private readonly List<ArcArcTap> soundCrossedArcTaps = new List<ArcArcTap>();
+        private int? previousContactTiming, previousArcSoundTiming;
+        private readonly Dictionary<int, ArcArc> instantContacts = new Dictionary<int, ArcArc>();
         internal void ResetJudgement(int? soundStart)
         {
             judgement.Reset();
-            if (soundStart.HasValue) soundJudgement.Reset(soundStart.Value);
+            if (soundStart.HasValue)
+            {
+                soundJudgement.Reset(soundStart.Value);
+                previousArcSoundTiming = soundStart.Value;
+                previousContactTiming = ArcGameplayManager.Instance.ChartTiming;
+                instantContacts.Clear();
+            }
         }
         private readonly HashSet<ArcArc> candidateArcs = new HashSet<ArcArc>();
         private readonly Dictionary<int, ArcArc> hiddenEffectOwners = new Dictionary<int, ArcArc>();
@@ -89,13 +97,15 @@ namespace Arcade.Gameplay
         }
 
         internal static bool ShouldEnableArcEffect(ArcArc arc, int currentTiming)
-            => !arc.IsVoid && !arc.NoInput() && arc.Judging && currentTiming <= arc.EndTiming
+            => !arc.IsVoid && !arc.NoInput() && arc.Judging && arc.EndTiming > arc.Timing && currentTiming <= arc.EndTiming
                 && (arc.RenderHead ? currentTiming > arc.Timing : currentTiming >= arc.Timing);
 
 		public void Clean()
 		{
             RenderingArcs.Clear();
             RenderingArcTaps.Clear();
+            previousContactTiming = previousArcSoundTiming = null;
+            instantContacts.Clear();
             renderIndex.Clear(); arcTapIndex.Clear(); allArcTaps.Clear(); candidateArcs.Clear(); hiddenEffectOwners.Clear();
             renderCandidates.Clear(); arcTapCandidates.Clear(); flaggedArcs.Clear(); arcTapVersion = -1; judgement.Clear(); crossedArcTaps.Clear(); soundJudgement.Clear(); soundCrossedArcTaps.Clear();
 			foreach (var t in Arcs)
@@ -324,9 +334,11 @@ namespace Arcade.Gameplay
 		private void Update()
 		{
 			if (Arcs == null) return;
+            instantContacts.Clear();
 			if (ArcGameplayManager.Instance.Auto) JudgeArcs();
 			ArcJudgePosLeft = ArcJudgePosRight = 0;
 			RenderArcs();
+            foreach (var arc in instantContacts.Values) ArcEffectManager.Instance.PlayInstantArcContact(arc);
 		}
 
 		private void RenderArcs()
@@ -484,9 +496,10 @@ namespace Arcade.Gameplay
 		private void JudgeArcs()
 		{
 
-			int currentTiming = ArcGameplayManager.Instance.ChartTiming;
+            var game = ArcGameplayManager.Instance;
+			int currentTiming = game.ChartTiming;
             RefreshArcTaps();
-            int soundTiming = ArcGameplayManager.Instance.SoundChartTiming;
+            int soundTiming = game.SoundChartTiming;
             soundJudgement.AdvanceSound(allArcTaps, soundTiming, soundCrossedArcTaps);
             foreach (var tap in soundCrossedArcTaps)
                 if (!tap.Arc.NoInput() && !tap.Arc.Designant && soundTiming <= tap.Timing + 150 && ArcGameplayManager.Instance.IsPlaying)
@@ -502,6 +515,14 @@ namespace Arcade.Gameplay
 				{
 					continue;
 				}
+                bool instant = arc.EndTiming == arc.Timing && !arc.IsVoid && !arc.IsVariousSizedArctap;
+                if (instant && game.IsPlaying && !arc.Judged && previousContactTiming < currentTiming
+                    && previousContactTiming <= arc.Timing && arc.Timing <= currentTiming)
+                {
+                    if (!instantContacts.TryGetValue(arc.Color, out var other) || other.Timing <= arc.Timing)
+                        instantContacts[arc.Color] = arc;
+                    arc.Judged = true;
+                }
 				// The sound follows the music's time (ahead of the drawn time by the visual delay).
                 if (previousPreviewTiming.HasValue)
                 {
@@ -514,7 +535,16 @@ namespace Arcade.Gameplay
                         arc.AudioPlayed = true;
                     }
                 }
-				else if (!arc.IsVoid && !arc.AudioPlayed && soundTiming > arc.Timing && (soundTiming <= arc.EndTiming || ArcGameplayManager.Instance.Exporting && arc.EndTiming > arc.Timing))
+                else if (instant && !arc.AudioPlayed && previousArcSoundTiming <= arc.Timing && arc.Timing < soundTiming)
+                {
+                    // Evaluate visibility on the sound clock: display delay can already have despawned the visual.
+                    if (game.IsPlaying && arc.ShouldPlayAudio
+                        && Mathf.Abs(ArcTimingManager.Instance.CalculatePositionByTimingAndStart(
+                            previousArcSoundTiming.Value, arc.Timing, arc.TimingGroup)) <= 100000f)
+                        ArcEffectManager.Instance.PlayArcSound(arc.Timing);
+                    arc.AudioPlayed = true;
+                }
+				else if (!arc.IsVoid && !arc.AudioPlayed && soundTiming > arc.Timing && (soundTiming <= arc.EndTiming || game.Exporting && arc.EndTiming > arc.Timing))
 				{
 					if (ArcGameplayManager.Instance.IsPlaying && arc.ShouldPlayAudio) ArcEffectManager.Instance.PlayArcSound(arc.Timing);
 					arc.AudioPlayed = true;
@@ -533,6 +563,8 @@ namespace Arcade.Gameplay
 					arc.ShouldPlayAudio = true;
 				}
 			}
+            previousContactTiming = currentTiming;
+            previousArcSoundTiming = soundTiming;
 		}
 		private void JudgeArcTap(ArcArcTap t)
 		{

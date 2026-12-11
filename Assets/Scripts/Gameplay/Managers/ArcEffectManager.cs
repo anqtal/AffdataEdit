@@ -138,12 +138,8 @@ namespace Arcade.Gameplay
 		// Ownership still controls the shared color's pooled lifetime.
 		internal void SetArcEffect(ArcArcVisual renderer, int color, bool enable)
 		{
-			if (!arcEffects.TryGetValue(color, out var state))
-			{
-				state = new ArcEffect();
-				arcEffects.Add(color, state);
-			}
-			var skin = ArcArcManager.Instance.ArcSkin.JudgeEffect;
+            if (!enable && !arcEffects.ContainsKey(color)) return;
+            var state = GetArcEffect(color);
 			bool registered = state.Owners.Contains(renderer);
             if (registered == enable)
             {
@@ -156,7 +152,6 @@ namespace Arcade.Gameplay
             }
 			if (enable && !registered) state.Owners.Add(renderer);
 			else if (!enable) state.Owners.Remove(renderer);
-			if (!state.Effect) state.Effect = CreateLongNoteAnchor($"Arc hit {color}", skin);
             if (enable) FollowArcReport(state, renderer);
 			ArcArcVisual current = state.Effect.FollowTarget;
             if (!enable && current == renderer)
@@ -169,7 +164,7 @@ namespace Arcade.Gameplay
 			if (current != null)
 			{
 				// Keep the shared anchor outside pooled Arc objects; follow the judge point in LateUpdate.
-				CopyLongNoteSkin(skin, state.Effect);
+				CopyLongNoteSkin(ArcArcManager.Instance.ArcSkin.JudgeEffect, state.Effect);
 				effect.FollowTarget = current;
 				effect.RefreshSkin();
 				effect.SetEmission(true);
@@ -180,6 +175,27 @@ namespace Arcade.Gameplay
 				effect.SetEmission(false);
 			}
 		}
+
+        private ArcEffect GetArcEffect(int color)
+        {
+            if (!arcEffects.TryGetValue(color, out var state))
+                arcEffects.Add(color, state = new ArcEffect());
+            if (!state.Effect)
+            {
+                state.Effect = CreateLongNoteAnchor($"Arc hit {color}", ArcArcManager.Instance.ArcSkin.JudgeEffect);
+                state.Effect.FadeOnRelease = true;
+            }
+            return state;
+        }
+
+        internal void PlayInstantArcContact(ArcArc arc)
+        {
+            var effect = GetArcEffect(arc.Color).Effect;
+            var held = effect.FollowTarget;
+            if (held != null && !IsLaterArc(arc, held.Arc)) return;
+            var point = new Vector3(ArcAlgorithm.ArcXToWorld(arc.XStart), ArcAlgorithm.ArcYToWorld(arc.YStart), 0);
+            effect.PulseAt(point);
+        }
 
         private static void FollowArcReport(ArcEffect state, ArcArcVisual renderer)
         {

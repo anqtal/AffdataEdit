@@ -435,7 +435,7 @@ public class ArcSlideTests
         {
             var camera = owner.AddComponent<Camera>();
             camera.transform.position = new Vector3(0, 0, 10); camera.transform.rotation = Quaternion.Euler(0, 180, 0);
-            var visible = typeof(AdeDragEdit).GetMethod("IsVisibleSlideEndpoint", BindingFlags.Static | BindingFlags.NonPublic);
+            var visible = typeof(AdeDragEdit).GetMethod("IsVisibleEndpoint", BindingFlags.Static | BindingFlags.NonPublic);
             bool Check(Vector3 point) => (bool)visible.Invoke(null, new object[] { camera, point });
             Assert.That(Check(new Vector3(0, 0, -10)), Is.True);
             Assert.That(Check(new Vector3(0, 0, -101)), Is.False);
@@ -652,24 +652,35 @@ public class ArcSlideTests
         finally { Object.DestroyImmediate(owner); }
     }
 
-    [Test]
-    public void SlideEdgePickingUsesTheSameScreenDistanceAsZeroDurationArcs()
+    [TestCase(1f, 10f, 3f, 100f, true, false)]
+    [TestCase(3f, 100f, 1f, 10f, true, true)]
+    [TestCase(2f, 10f, 0f, 10f, true, true)]
+    [TestCase(1f, 10f, 1f, 10f, true, true)]
+    [TestCase(1f, 10f, 0f, -10f, true, false)]
+    [TestCase(0f, -10f, 1f, 10f, true, true)]
+    [TestCase(0f, -10f, 0f, -20f, false, false)]
+    [TestCase(0f, 4f, 1f, 10f, true, true)]
+    [TestCase(1f, 10f, 0f, 106f, true, false)]
+    [TestCase(0f, 106f, 0f, 4f, false, false)]
+    [TestCase(0f, 5f, 1f, 10f, true, false)]
+    [TestCase(0f, 105f, 1f, 10f, true, false)]
+    [TestCase(10f, 10f, 12f, 80f, true, true)]
+    public void ArcPositionDragChoosesNearestEndpointOnItsOwnPlane(float startOffset, float startDepth,
+        float endOffset, float endDepth, bool canPick, bool chooseEnd)
     {
-        var owner = new GameObject("Slide endpoint camera");
+        var owner = new GameObject("Arc endpoint camera");
         try
         {
             var camera = owner.AddComponent<Camera>();
+            camera.transform.SetPositionAndRotation(new Vector3(0, 0, 5), Quaternion.Euler(0, 180, 0));
             camera.pixelRect = new Rect(0, 0, 800, 600);
-            var slide = new ArcSlide();
-            var left = new Vector3(slide.WorldX(.2f), 0, 10);
-            var right = new Vector3(slide.WorldX(.8f), 0, 10);
-            var pick = typeof(AdeDragEdit).GetMethod("TryChooseScreenEndpoint", BindingFlags.Static | BindingFlags.NonPublic);
-            foreach (bool chooseRight in new[] { false, true })
-            {
-                object[] args = { camera, (Vector2)camera.WorldToScreenPoint(chooseRight ? right : left), left, right, false };
-                Assert.That(pick.Invoke(null, args), Is.True);
-                Assert.That(args[4], Is.EqualTo(chooseRight));
-            }
+            // The off-centre ray crosses each XY plane at a different point.
+            Vector3 Endpoint(float depth, float offset) => new Vector3(.2f * depth, .1f * depth + offset, 5 - depth);
+            Vector2 pointer = camera.WorldToScreenPoint(Endpoint(10, 0));
+            var pick = typeof(AdeDragEdit).GetMethod("TryChooseArcEndpoint", BindingFlags.Static | BindingFlags.NonPublic);
+            object[] args = { camera, pointer, Endpoint(startDepth, startOffset), Endpoint(endDepth, endOffset), false };
+            Assert.That(pick.Invoke(null, args), Is.EqualTo(canPick));
+            if (canPick) Assert.That(args[4], Is.EqualTo(chooseEnd));
         }
         finally { Object.DestroyImmediate(owner); }
     }

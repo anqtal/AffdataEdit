@@ -1,7 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using Arcade.Audio;
+using Arcade.Compose;
+using Arcade.Compose.Editing;
 using Arcade.Gameplay;
 using Arcade.Gameplay.Chart;
 using NUnit.Framework;
@@ -82,6 +86,217 @@ public class ArcEffectBindingTests
     private IDictionary States => (IDictionary)typeof(ArcEffectManager).GetField("arcEffects", Members).GetValue(effects);
     private ArcLongNoteEffect Anchor => (ArcLongNoteEffect)States[0].GetType().GetField("Effect", Members).GetValue(States[0]);
     private object Target => typeof(ArcLongNoteEffect).GetProperty("FollowTarget", Members).GetValue(Anchor);
+
+    private ArcGameplayManager ContactPlayback()
+    {
+        var game = Inactive<ArcGameplayManager>();
+        Singleton(game);
+        game.Auto = game.IsPlaying = true;
+        var timing = Inactive<ArcTimingManager>();
+        Singleton(timing);
+        timing.Timings.Add(new ArcTiming { Timing = 0, Bpm = 100 });
+        return game;
+    }
+
+    private void Frame(ArcGameplayManager game, int time)
+    {
+        typeof(ArcGameplayManager).GetField("audioTiming", Members).SetValue(game, time / 1000f);
+        typeof(ArcArcManager).GetMethod("Update", Members).Invoke(ArcArcManager.Instance, null);
+    }
+
+    private static ArcArc Instant(int color, float x, int timing = 1000) => new ArcArc
+    {
+        Timing = timing, EndTiming = timing, LineType = ArcLineType.FalseNotVoid,
+        Color = color, XStart = x, XEnd = x + .2f, YStart = .25f, YEnd = .75f
+    };
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void F6UsesTheDrawnTailAcrossBpmChanges(bool crossTiming)
+    {
+        var game = ContactPlayback();
+        typeof(ArcGameplayManager).GetField("audioTiming", Members).SetValue(game, 1.1f);
+        var cursor = Inactive<AdeCursorManager>();
+        Singleton(cursor);
+        var camera = cursor.GameplayCamera = Inactive<Camera>();
+        camera.transform.SetPositionAndRotation(new Vector3(0, 4, 25), Quaternion.Euler(0, 180, 0));
+        camera.pixelRect = new Rect(0, 0, 800, 600);
+        var arcs = ArcArcManager.Instance;
+        arcs.ArcLayer = arcs.transform;
+        var arc = new ArcArc { Timing = 1000, EndTiming = 1500, XStart = .5f, XEnd = .8f,
+            YStart = .5f, YEnd = .5f, LineType = ArcLineType.TrueIsVoid, TimingGroup = new ArcTimingGroup() };
+        arc.TimingGroup.Timings.Add(new ArcTiming { Timing = 0, Bpm = 100 });
+        arc.TimingGroup.Timings.Add(new ArcTiming { Timing = 1300, Bpm = 500 });
+        bool previous = ArcArcRenderer.AllowCrossTiming;
+        try
+        {
+            ArcArcRenderer.AllowCrossTiming = crossTiming;
+            arc.Enable = true;
+            var visual = typeof(ArcArc).GetField("arcRenderer", Members).GetValue(arc);
+            float root = -ArcTimingManager.Instance.CalculatePositionByTiming(arc.Timing, arc.TimingGroup) / 1000;
+            visualType.GetField("RootZ", Members).SetValue(visual, root);
+            var tail = (Vector3)visualType.GetMethod("DrawnEndpoint", Members).Invoke(visual, new object[] { true });
+            Vector2 pointer = camera.WorldToScreenPoint(tail);
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var pick = typeof(AdeDragEdit).GetMethod("TryChooseEndpoint", flags);
+            object[] args = { arc, AdeDragEdit.DragMode.Position, pointer, false };
+            Assert.That(pick.Invoke(null, args), Is.EqualTo(!crossTiming));
+            if (!crossTiming) Assert.That(args[3], Is.True, "Only the drawn tail is ahead of the judgment line.");
+            var groupPick = typeof(AdeDragEdit).GetMethod("TryChooseGroupAnchor", flags);
+            object[] groupArgs = { new ArcNote[] { arc }, camera, pointer, true, default(Vector3), 0, null };
+            Assert.That(groupPick.Invoke(null, groupArgs), Is.EqualTo(!crossTiming));
+            if (!crossTiming) Assert.That(groupArgs[5], Is.EqualTo(arc.EndTiming));
+            Vector2 outsideWall = camera.WorldToScreenPoint(new Vector3(9, tail.y, tail.z));
+            args[2] = groupArgs[2] = outsideWall;
+            Assert.That(pick.Invoke(null, args), Is.False);
+            Assert.That(groupPick.Invoke(null, groupArgs), Is.False);
+        }
+        finally
+        {
+            arc.Enable = false;
+            ArcArcRenderer.AllowCrossTiming = previous;
+        }
+    }
+
+    [TestCase(8.64f, 3f, 8.5f, 3f, false, true)]
+    [TestCase(8.66f, 3f, 8.5f, 3f, false, false)]
+    [TestCase(-8.66f, 3f, -8.5f, 3f, false, false)]
+    [TestCase(0f, 5.64f, 0f, 5.5f, false, true)]
+    [TestCase(0f, 5.66f, 0f, 5.5f, false, false)]
+    [TestCase(0f, -.14f, 0f, 0f, false, true)]
+    [TestCase(0f, -.16f, 0f, 0f, false, false)]
+    [TestCase(11f, 3f, 8.51f, 3f, false, true)]
+    [TestCase(0f, -2f, 0f, -.01f, false, true)]
+    [TestCase(12.89f, 8.39f, 9f, 7f, true, true)]
+    [TestCase(12.91f, 7f, 9f, 7f, true, false)]
+    [TestCase(9f, 8.41f, 9f, 7f, true, false)]
+    public void F6ChecksThePointerAgainstTheCurrentWall(float x, float y, float endpointX, float endpointY,
+        bool widened, bool eligible)
+    {
+        var manager = Inactive<ArcCameraManager>();
+        Singleton(manager);
+        manager.EnwidenRatio = widened ? 1 : 0;
+        var camera = Inactive<Camera>();
+        camera.transform.SetPositionAndRotation(new Vector3(0, 3, 25), Quaternion.Euler(0, 180, 0));
+        camera.pixelRect = new Rect(0, 0, 800, 600);
+        Vector2 pointer = camera.WorldToScreenPoint(new Vector3(x, y, -10));
+        var pick = typeof(AdeDragEdit).GetMethod("TryChooseArcEndpoint", BindingFlags.Static | BindingFlags.NonPublic);
+        // The tail is past the judgment line, even though it is outside the wall.
+        object[] args = { camera, pointer, new Vector3(endpointX, endpointY, -10), new Vector3(9, 3, 1), false };
+        Assert.That(pick.Invoke(null, args), Is.EqualTo(eligible));
+        if (eligible) Assert.That(args[4], Is.False);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void F6ChecksNearAndFarEndpointPlanesIndependently(bool reverse)
+    {
+        var camera = Inactive<Camera>();
+        camera.transform.SetPositionAndRotation(new Vector3(0, 3, 25), Quaternion.Euler(0, 180, 0));
+        camera.pixelRect = new Rect(0, 0, 800, 600);
+        var near = new Vector3(0, 3, -10);
+        var far = new Vector3(8.5f, 3, -45);
+        // The far projection is closer to its endpoint but outside its wall. The near projection is inside.
+        Vector2 pointer = camera.WorldToScreenPoint(new Vector3(9, 3, far.z));
+        var pick = typeof(AdeDragEdit).GetMethod("TryChooseArcEndpoint", BindingFlags.Static | BindingFlags.NonPublic);
+        object[] args = { camera, pointer, reverse ? far : near, reverse ? near : far, false };
+        Assert.That(pick.Invoke(null, args), Is.True);
+        Assert.That(args[4], Is.EqualTo(reverse));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SimultaneousContactsShareByColorAndResolveTiesInChartOrder(bool reverse)
+    {
+        var game = ContactPlayback();
+        var first = Instant(0, .1f);
+        var second = Instant(0, .8f);
+        var otherColor = Instant(1, .45f);
+        var older = Instant(0, .3f, 998);
+        var trace = Instant(2, .7f); trace.LineType = ArcLineType.TrueIsVoid;
+        var noInput = Instant(4, .4f); noInput.TimingGroup = new ArcTimingGroup { NoInput = true };
+        var wideTap = Instant(3, .2f); wideTap.YEnd = wideTap.YStart;
+        ArcArcManager.Instance.Arcs.AddRange(new[] { reverse ? second : first, otherColor,
+            reverse ? first : second, older, trace, noInput, wideTap });
+        Frame(game, 990);
+        Frame(game, 1000);
+        Assert.That(States.Count, Is.EqualTo(2));
+        Vector3? Pending(int color)
+        {
+            var state = States[color];
+            var anchor = (ArcLongNoteEffect)state.GetType().GetField("Effect", Members).GetValue(state);
+            return (Vector3?)typeof(ArcLongNoteEffect).GetField("contactPosition", Members).GetValue(anchor);
+        }
+        Vector3 Position(ArcArc arc) => new Vector3(ArcAlgorithm.ArcXToWorld(arc.XStart), ArcAlgorithm.ArcYToWorld(arc.YStart), 0);
+        Assert.That(Pending(0), Is.EqualTo(Position(reverse ? first : second)));
+        Assert.That(Pending(1), Is.EqualTo(Position(otherColor)));
+        first.CalculateJudgeTimings();
+        Assert.That(first.JudgementCount, Is.Zero);
+        Frame(game, 1017);
+        var pending = (IDictionary)typeof(ArcArcManager).GetField("instantContacts", Members).GetValue(ArcArcManager.Instance);
+        Assert.That(pending.Count, Is.Zero, "The exact hit frame must not replay on the next frame.");
+    }
+
+    [TestCase(35)]
+    [TestCase(-35)]
+    public void SimultaneousZeroDurationArcsMixOneHitOnTheMusicClock(int delay)
+    {
+        var game = ContactPlayback();
+        var compose = Inactive<ArcadeComposeManager>();
+        Singleton(compose);
+        compose.ArcadePreference.DisplayDelay = delay;
+        typeof(ArcGameplayManager).GetProperty("Exporting", Members).SetValue(game, true);
+        // Capture the real sound dispatch as export cues without opening an audio device.
+        var clip = ScriptableObject.CreateInstance<BassClip>();
+        effects.ArcAudio = clip;
+        typeof(BassClip).GetProperty("FilePath", Members).SetValue(clip, Path.Combine(Application.streamingAssetsPath, "Audio", "Arc.wav"));
+        string directory = Path.Combine(Path.GetTempPath(), "AffdataEdit-ArcMix-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var mixType = typeof(ArcEffectManager).Assembly.GetType("Arcade.Compose.Feature.PreviewAudioMix", true);
+        var mix = Activator.CreateInstance(mixType, Members, null, new object[] { directory, clip, 0, 0, delay, 0, null, 96000L }, null);
+        var current = mixType.GetField("Current", BindingFlags.Static | BindingFlags.NonPublic);
+        var previousMix = current.GetValue(null);
+        float volume = BassAudio.EffectVolume;
+        try
+        {
+            current.SetValue(null, mix);
+            BassAudio.EffectVolume = 1;
+            var hidden = Instant(1, .8f); hidden.TimingGroup = new ArcTimingGroup { GroupHide = true };
+            var noInput = Instant(2, .1f); noInput.TimingGroup = new ArcTimingGroup { NoInput = true };
+            var trace = Instant(0, .4f); trace.LineType = ArcLineType.TrueIsVoid;
+            var wideTap = Instant(3, .7f); wideTap.YEnd = wideTap.YStart;
+            ArcArcManager.Instance.Arcs.AddRange(new[] { Instant(0, .5f), Instant(0, .2f), Instant(1, .8f), hidden, noInput, trace, wideTap });
+            var cues = (IList)mixType.GetField("cues", Members).GetValue(mix);
+            Frame(game, 900);
+            Frame(game, 1000 - delay);
+            Assert.That(cues.Count, Is.Zero);
+            Frame(game, 1017 - delay);
+            Frame(game, 1100);
+            Assert.That(cues.Count, Is.EqualTo(4), "Hiding Arc geometry still permits audio; noinput, traces and wide taps have no ordinary Arc hit.");
+            Assert.That(cues[0].GetType().GetField("Start", Members).GetValue(cues[0]), Is.EqualTo(48000L));
+            mixType.GetMethod("PrepareSamples", Members).Invoke(mix, null);
+            var encoder = mixType.Assembly.GetType("Arcade.Compose.Feature.PreviewEncoder", true)
+                .GetMethod("Find", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+            byte[] Audio()
+            {
+                using var output = new MemoryStream();
+                mixType.GetMethod("WriteHits", Members).Invoke(mix, new object[] { output, 60000L, encoder, System.Threading.CancellationToken.None });
+                return output.ToArray();
+            }
+            byte[] simultaneous = Audio();
+            while (cues.Count > 1) cues.RemoveAt(cues.Count - 1);
+            Assert.That(Array.Exists(simultaneous, sample => sample != 0), Is.True);
+            CollectionAssert.AreEqual(Audio(), simultaneous, "Simultaneous same- and different-color Arcs must mix exactly like one hit.");
+        }
+        finally
+        {
+            current.SetValue(null, previousMix);
+            BassAudio.EffectVolume = volume;
+            Object.DestroyImmediate(clip);
+            File.Delete(Path.Combine(directory, "sample.f32"));
+            Directory.Delete(directory);
+        }
+    }
 
     [Test]
     public void SharedColorFollowsLastReportWithoutAllocatingAnotherAnchor()
@@ -182,6 +397,59 @@ public class ArcEffectBindingTests
         => typeof(ArcArcManager).GetMethod("CalculateArcGroups", BindingFlags.Static | BindingFlags.NonPublic)
             .Invoke(null, new object[] { new List<ArcArc>(notes) });
 
+    public void ExerciseInstantContactOnHeldColor()
+    {
+        var game = ContactPlayback();
+        var arcs = ArcArcManager.Instance;
+        arcs.ArcLayer = arcs.transform;
+        arcs.ArcNotePrefab.GetComponent<ArcArcRenderer>().HeightIndicatorRenderer = Inactive<SpriteRenderer>();
+        effects.EffectPlane = Inactive<ArcEffectPlane>();
+        var camera = Inactive<Camera>();
+        camera.transform.position = new Vector3(0, 0, -10);
+        effects.EffectPlane.ReferenceCamera = camera;
+        effects.enabled = false;
+        effects.gameObject.SetActive(true);
+
+        var held = Instant(0, .1f, 800);
+        held.EndTiming = 1400;
+        held.TimingGroup = new ArcTimingGroup { GroupHide = true, latestRenderTime = 2000 };
+        held.TimingGroup.Timings.Add(new ArcTiming { Timing = 0, Bpm = 100 });
+        var first = Instant(0, .4f);
+        var second = Instant(0, .9f);
+        var red = Instant(1, .6f);
+        arcs.Arcs.AddRange(new[] { held, first, red, second });
+        Group(held, first, red, second);
+        Frame(game, 990);
+        Frame(game, 1010);
+        var blueAnchor = Anchor;
+        var redState = States[1];
+        var redAnchor = (ArcLongNoteEffect)redState.GetType().GetField("Effect", Members).GetValue(redState);
+        var update = typeof(ArcLongNoteEffect).GetMethod("LateUpdate", Members);
+        update.Invoke(blueAnchor, null);
+        update.Invoke(redAnchor, null);
+        Assert.That(blueAnchor.transform.position.x, Is.EqualTo(ArcAlgorithm.ArcXToWorld(second.XStart)).Within(.0001f));
+        Assert.That(redAnchor.transform.position.x, Is.EqualTo(ArcAlgorithm.ArcXToWorld(red.XStart)).Within(.0001f));
+        var particles = typeof(ArcLongNoteEffect).GetField("particles", Members);
+        Assert.That(((ParticleSystem)particles.GetValue(blueAnchor)).particleCount, Is.GreaterThan(0));
+        Assert.That(((ParticleSystem)particles.GetValue(redAnchor)).particleCount, Is.GreaterThan(0));
+        Assert.That(effects.GetComponentsInChildren<ParticleSystem>(true).Length, Is.EqualTo(2));
+
+        Frame(game, 1020);
+        update.Invoke(blueAnchor, null);
+        Assert.That(Anchor, Is.SameAs(blueAnchor));
+        Assert.That(blueAnchor.transform.position.x, Is.LessThan(ArcAlgorithm.ArcXToWorld(held.XStart) + .01f)
+            .And.GreaterThan(ArcAlgorithm.ArcXToWorld(held.XEnd) - .01f));
+        var deadline = typeof(ArcLongNoteEffect).GetField("stopAt", Members);
+        deadline.SetValue(redAnchor, Time.time + .05f);
+        update.Invoke(redAnchor, null);
+        var material = (Material)typeof(ArcLongNoteEffect).GetField("material", Members).GetValue(redAnchor);
+        Assert.That(material.GetFloat("_Alpha"), Is.EqualTo(.5f).Within(.001f));
+        deadline.SetValue(redAnchor, Time.time);
+        update.Invoke(redAnchor, null);
+        Assert.That(particles.GetValue(redAnchor), Is.Null);
+        Assert.That(particles.GetValue(blueAnchor), Is.Not.Null);
+    }
+
     public IEnumerator ExerciseHiddenSharedParticleLifecycle()
     {
         var game = Inactive<ArcGameplayManager>();
@@ -264,6 +532,20 @@ public class ArcEffectBindingTests
 
 public class HiddenArcParticleLifecycleTests
 {
+    [UnityEngine.TestTools.UnityTest]
+    public IEnumerator SimultaneousInstantArcsEmitAndRestoreHeldColor()
+    {
+        yield return new UnityEngine.TestTools.EnterPlayMode();
+        var fixture = new ArcEffectBindingTests();
+        try
+        {
+            fixture.SetUp();
+            fixture.ExerciseInstantContactOnHeldColor();
+        }
+        finally { fixture.TearDown(); }
+        yield return new UnityEngine.TestTools.ExitPlayMode();
+    }
+
     [UnityEngine.TestTools.UnityTest]
     public IEnumerator HiddenArcsKeepOneMovingParticleWithoutSubmittingBodies()
     {

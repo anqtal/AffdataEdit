@@ -192,6 +192,15 @@ namespace Arcade.Gameplay
 
 		private Matrix4x4 Parent => ArcArcManager.Instance.ArcLayer.localToWorldMatrix * Matrix4x4.Translate(new Vector3(0, 0, RootZ));
 
+        internal Vector3 DrawnEndpoint(bool end)
+        {
+            // The rendered tail can use the head's scroll speed across a timing change.
+            var point = segments.Count == 0
+                ? new Vector3(ArcAlgorithm.ArcXToWorld(arc.XStart), ArcAlgorithm.ArcYToWorld(arc.YStart))
+                : end ? segments[segments.Count - 1].ToPos : segments[0].FromPos;
+            return Parent.MultiplyPoint3x4(point);
+        }
+
 		internal void Submit(ArcNoteRenderer renderer)
 		{
 			if (!enable || arc.GroupHide()) return;

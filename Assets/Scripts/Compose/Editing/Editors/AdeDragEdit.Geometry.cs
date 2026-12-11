@@ -10,18 +10,14 @@ namespace Arcade.Compose.Editing
     public sealed partial class AdeDragEdit
     {
         private static readonly Plane Ground = new Plane(Vector3.up, Vector3.zero);
+        private const float ArcWallPointerMargin = 0.15f; // World units on the endpoint's XY plane.
 
         private static bool HasFloatLane(ArcNote target) => target is ArcTap tap && tap.FloatLane.HasValue
             || target is ArcHold hold && hold.FloatLane.HasValue;
 
         private static bool UsesPositionGrid(ArcNote target) => target is ArcArc || target is ArcSlide || HasFloatLane(target);
 
-        private Plane PositionPlane()
-        {
-            float z = -ArcTimingManager.Instance.CalculatePositionByTiming(endpointTiming,
-                AdeTimingEditor.Instance.currentTimingGroup) / 1000;
-            return new Plane(Vector3.forward, new Vector3(0, 0, z));
-        }
+        private Plane PositionPlane() => new Plane(Vector3.forward, DragEndpointPosition());
 
         private static bool TryGetHorizontalGroupPosition(Ray ray, Ray startRay, Vector3 anchor, bool hasSlide,
             out float x, out float offsetX)
@@ -60,16 +56,8 @@ namespace Arcade.Compose.Editing
             var camera = AdeCursorManager.Instance.GameplayCamera;
             if (!camera) return false;
             if (mode == DragMode.Position && target is ArcArc arc)
-            {
-                Vector3 start = EndpointPosition(arc, false), end = EndpointPosition(arc, true);
-                if (Mathf.Abs(start.z - end.z) > .0001f && ArcNoteRenderer.TryPickPoint(camera, pointer, arc, out var point))
-                    isEnd = Mathf.Abs(point.z - end.z) <= Mathf.Abs(point.z - start.z);
-                else
-                {
-                    return TryChooseScreenEndpoint(camera, pointer, start, end, out isEnd);
-                }
-                return true;
-            }
+                return arc.arcRenderer != null && !arc.GroupHide() && TryChooseArcEndpoint(camera, pointer,
+                    arc.arcRenderer.DrawnEndpoint(false), arc.arcRenderer.DrawnEndpoint(true), out isEnd);
             var group = ((IHasTimingGroup)target).TimingGroup;
             Ray ray = camera.ScreenPointToRay(pointer);
             if (!Ground.Raycast(ray, out float enter)) return false;
@@ -79,11 +67,28 @@ namespace Arcade.Compose.Editing
             return true;
         }
 
-        internal static bool TryChooseScreenEndpoint(Camera camera, Vector2 pointer, Vector3 first, Vector3 second, out bool chooseSecond)
+        private static bool TryChooseArcEndpoint(Camera camera, Vector2 pointer, Vector3 start, Vector3 end, out bool isEnd)
         {
-            Vector3 a = camera.WorldToScreenPoint(first), b = camera.WorldToScreenPoint(second);
-            chooseSecond = a.z <= 0 || (b.z > 0 && ((Vector2)b - pointer).sqrMagnitude <= ((Vector2)a - pointer).sqrMagnitude);
-            return a.z > 0 || b.z > 0;
+            Ray ray = camera.ScreenPointToRay(pointer);
+            float startDistance = ArcEndpointDistanceSquared(camera, ray, start);
+            float endDistance = ArcEndpointDistanceSquared(camera, ray, end);
+            isEnd = endDistance < float.PositiveInfinity && endDistance <= startDistance;
+            return isEnd || startDistance < float.PositiveInfinity;
+        }
+
+        private static float ArcEndpointDistanceSquared(Camera camera, Ray ray, Vector3 endpoint)
+        {
+            var plane = new Plane(Vector3.forward, endpoint);
+            if (endpoint.z > 0 || !IsVisibleEndpoint(camera, endpoint) || !plane.Raycast(ray, out float distance))
+                return float.PositiveInfinity;
+
+            Vector2 pointer = ray.GetPoint(distance);
+            float halfWidth = AdeGridManager.WallHalfWidth, height = AdeGridManager.WallHeight;
+            bool InsideWall(Vector2 point, float margin) => Mathf.Abs(point.x) <= halfWidth + margin
+                && point.y >= -margin && point.y <= height + margin;
+            if (InsideWall(endpoint, 0) && !InsideWall(pointer, ArcWallPointerMargin))
+                return float.PositiveInfinity;
+            return (pointer - (Vector2)endpoint).sqrMagnitude;
         }
 
         internal static bool TryChooseSlideCorner(ArcSlide slide, Vector2 pointer, out bool isEnd, out bool isRight)
@@ -96,7 +101,7 @@ namespace Arcade.Compose.Editing
             {
                 var point = EndpointPosition(slide, i >= 2);
                 point.x = slide.WorldX(AdeSlideEditor.EditingRange(slide, i >= 2)[i % 2]);
-                if (!IsVisibleSlideEndpoint(camera, point)) continue;
+                if (!IsVisibleEndpoint(camera, point)) continue;
                 float distance = ((Vector2)camera.WorldToScreenPoint(point) - pointer).sqrMagnitude;
                 if (distance >= best) continue;
                 best = distance; isEnd = i >= 2; isRight = i % 2 == 1;
@@ -104,17 +109,18 @@ namespace Arcade.Compose.Editing
             return !float.IsPositiveInfinity(best);
         }
 
-        internal static bool IsVisibleSlideEndpoint(Camera camera, Vector3 point)
+        internal static bool IsVisibleEndpoint(Camera camera, Vector3 point)
         {
             var screen = camera.WorldToViewportPoint(point);
             return Mathf.Abs(point.z) <= ArcSlideVisual.RenderDistance && screen.z >= camera.nearClipPlane
                 && screen.z <= camera.farClipPlane && screen.x >= 0 && screen.x <= 1 && screen.y >= 0 && screen.y <= 1;
         }
 
-        internal static bool TryChooseGroupAnchor(ArcNote[] targets, Camera camera, Vector2 pointer, out Vector3 anchor, out int timing, out ArcTimingGroup anchorGroup)
+        internal static bool TryChooseGroupAnchor(ArcNote[] targets, Camera camera, Vector2 pointer, bool positionMode, out Vector3 anchor, out int timing, out ArcTimingGroup anchorGroup)
         {
             anchor = default; timing = 0; anchorGroup = null;
             if (!camera) return false;
+            Ray ray = camera.ScreenPointToRay(pointer);
             float best = float.PositiveInfinity;
             foreach (var target in targets)
             {
@@ -123,9 +129,19 @@ namespace Arcade.Compose.Editing
                 for (int i = 0; i < count; i++)
                 {
                     bool end = count > 1 && i >= count / 2;
-                    var point = EndpointPosition(target, end);
-                    if (target is ArcSlide slide) point.x = slide.WorldX(AdeSlideEditor.EditingRange(slide, end)[i % 2]);
-                    if (!IsVisibleSlideEndpoint(camera, point)) continue;
+                    Vector3 point;
+                    if (positionMode && target is ArcArc arc)
+                    {
+                        if (arc.arcRenderer == null) continue;
+                        point = arc.arcRenderer.DrawnEndpoint(end);
+                        if (float.IsPositiveInfinity(ArcEndpointDistanceSquared(camera, ray, point))) continue;
+                    }
+                    else
+                    {
+                        point = EndpointPosition(target, end);
+                        if (target is ArcSlide slide) point.x = slide.WorldX(AdeSlideEditor.EditingRange(slide, end)[i % 2]);
+                        if (!IsVisibleEndpoint(camera, point)) continue;
+                    }
                     float distance = ((Vector2)camera.WorldToScreenPoint(point) - pointer).sqrMagnitude;
                     if (distance >= best) continue;
                     best = distance; anchor = point; timing = end ? ((ArcLongNote)target).EndTiming : target.Timing;
@@ -138,8 +154,11 @@ namespace Arcade.Compose.Editing
         private Vector3 DragEndpointPosition()
         {
             var point = EndpointPosition(note, end);
-            if (activeMode == DragMode.Position && note is ArcSlide slide)
-                point.x = slide.WorldX(AdeSlideEditor.EditingRange(slide, end)[right ? 1 : 0]);
+            if (activeMode == DragMode.Position)
+            {
+                if (note is ArcArc arc && arc.arcRenderer != null) point.z = arc.arcRenderer.DrawnEndpoint(end).z;
+                if (note is ArcSlide slide) point.x = slide.WorldX(AdeSlideEditor.EditingRange(slide, end)[right ? 1 : 0]);
+            }
             return point;
         }
 
