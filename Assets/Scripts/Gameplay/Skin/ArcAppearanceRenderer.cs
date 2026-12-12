@@ -242,7 +242,7 @@ namespace Arcade.Gameplay
                 float offset = 0;
                 if (diamondConfig.CanvasRectUseDesignResolutionSize && diamondConfig.AnchorSettings.AnchorType == 0)
                 {
-                    if (Mathf.Abs(design.y - 720) < .001f && design.x > 1280) offset = design.x * -50 / 1560;
+                    offset = ArcadeAlphaAppearance.BackgroundOffset(design);
                     design /= design.x / 1280;
                     if (design.y < 960) size = design;
                 }

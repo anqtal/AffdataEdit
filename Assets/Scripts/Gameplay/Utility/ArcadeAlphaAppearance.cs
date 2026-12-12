@@ -24,16 +24,12 @@ namespace Arcade.Gameplay
         public static float TiltTarget(float leftExtent, float rightExtent, float enwidenScale)
             => Mathf.Clamp((leftExtent - rightExtent) / enwidenScale / 4.25f, -1, 1) * .05f;
 
-        public static float StepTilt(float current, float target, float deltaTime)
-        {
-            float delta = target - current;
-            return Mathf.Abs(delta) > .0001f
-                ? current + (target > .0001f ? .04f : .02f) * delta * (deltaTime / (1f / 240f))
-                : target;
-        }
+        // The reference advances once per scene update, regardless of the direction of tilt.
+        public static float StepTilt(float current, float target, float deltaTime = 0)
+            => current + (target != 0f ? .04f : .02f) * (target - current);
 
         public static float BackgroundOffset(Vector2 designResolution)
             => Mathf.Abs(designResolution.y - 720f) < .001f && designResolution.x > 1280f
-                ? -designResolution.x * 50f / 1560f : 0f;
+                ? -(int)Mathf.Min(designResolution.x, 1560f) * 50f / 1560f : 0f;
     }
 }

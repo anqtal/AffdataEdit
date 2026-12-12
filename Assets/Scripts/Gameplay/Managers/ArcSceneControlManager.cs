@@ -10,9 +10,14 @@ using System;
 public class ArcSceneControlManager : MonoBehaviour
 {
 	public static ArcSceneControlManager Instance { get; private set; }
+    internal static bool DefaultGroupHidden { get; private set; }
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-	private static void ResetStaticState() => Instance = null;
+    private static void ResetStaticState()
+    {
+        Instance = null;
+        DefaultGroupHidden = false;
+    }
 	private void Awake()
 	{
 		Instance = this;
@@ -37,7 +42,7 @@ public class ArcSceneControlManager : MonoBehaviour
 	// Background darken mirrors AffdataPlay's TrackDisplay darken: alpha, timings and the
 	// scale animation of the 1024px radial sprite (shown width = 96% of the background).
 	private const float darkenAlpha = 0.9411765f;
-	private const int darkenInDuration = 250, darkenOutDuration = 200, darkenScaleDuration = 250;
+	private const int darkenInDuration = 200, darkenOutDuration = 200, darkenInScaleDuration = 250;
 	private const float darkenShownScale = 1.2f, darkenTallScreenShownScaleY = 1.5f;
 	private const float darkenHiddenScaleY = 0.2f, darkenInitialScale = 0.5f;
 	private const float darkenShownWidthOfBackground = 1228.8f / 1280f;
@@ -63,6 +68,7 @@ public class ArcSceneControlManager : MonoBehaviour
 	}
 	public void Clean()
 	{
+        DefaultGroupHidden = false;
         if (hudDissolve) hudDissolve.Clear();
 		ClearArcahvEffects();
 		SceneControls.Clear();
@@ -71,6 +77,7 @@ public class ArcSceneControlManager : MonoBehaviour
 	}
 	public void ResetScene()
 	{
+        DefaultGroupHidden = false;
 		UpdateEnwidenCameraRatio(0);
 		UpdateLane(1, 0);
         UpdateArcahvEffects();
@@ -78,9 +85,9 @@ public class ArcSceneControlManager : MonoBehaviour
 
 	private void Update()
 	{
-		if (hudDissolve && hudDissolve.HasEvents) hudDissolve.Apply(ArcGameplayManager.Instance.ChartTiming);
-		float startLaneOpacity = 1;
-		float laneOpacity = 1;
+        int timing = ArcGameplayManager.Instance.ChartTiming;
+		if (hudDissolve && hudDissolve.HasEvents) hudDissolve.Apply(timing);
+        var trackFade = new OpacityFade { Start = 255, Target = 255 };
 		float darkenStart = 0, darkenTarget = 0;
 		int darkenStartTiming = 0, darkenDuration = 0;
 		bool darkenEaseOut = false;
@@ -89,6 +96,7 @@ public class ArcSceneControlManager : MonoBehaviour
 		int scaleStartTiming = 0, scaleDuration = 0;
 		float enwidenCameraRatio = 0;
 		float enwidenLaneRatio = 0;
+        DefaultGroupHidden = false;
 		foreach (ArcTimingGroup tg in ArcTimingManager.Instance.timingGroups)
 		{
 			tg.GroupHide = false;
@@ -98,7 +106,7 @@ public class ArcSceneControlManager : MonoBehaviour
 
 		foreach (ArcSceneControl sc in orderedSceneControls)
 		{
-			if (sc.Timing > ArcGameplayManager.Instance.ChartTiming)
+			if (sc.Timing > timing)
 			{
 				break;
 			}
@@ -108,31 +116,11 @@ public class ArcSceneControlManager : MonoBehaviour
 				case SceneControlType.TrackShow:
 				case SceneControlType.TrackDisplay:
 					{
-						float animationDuration = trackAnimationDefaultDuration;
-						if (sc.Type == SceneControlType.TrackDisplay)
-						{
-							animationDuration = sc.Duration;
-						}
-						float targetLaneOpacity = 0;
-						if (sc.Type == SceneControlType.TrackShow)
-						{
-							targetLaneOpacity = 1;
-						}
-						else if (sc.Type == SceneControlType.TrackHide)
-						{
-							targetLaneOpacity = 0;
-						}
-						else if (sc.Type == SceneControlType.TrackDisplay)
-						{
-							animationDuration = sc.Duration;
-							targetLaneOpacity = ((float)(sc.TrackDisplayValue % 256)) / 255;
-						}
-						float animationProgress = Mathf.Clamp01((ArcGameplayManager.Instance.ChartTiming - sc.Timing) / (animationDuration * 1000));
-						laneOpacity = Mathf.Lerp(startLaneOpacity, targetLaneOpacity, animationProgress);
-						if (ArcGameplayManager.Instance.ChartTiming - sc.Timing > animationDuration * 1000)
-						{
-							startLaneOpacity = targetLaneOpacity;
-						}
+                        float duration = sc.Type == SceneControlType.TrackDisplay ? sc.Duration : trackAnimationDefaultDuration;
+                        int target = sc.Type == SceneControlType.TrackShow ? 255
+                            : sc.Type == SceneControlType.TrackHide ? 0 : sc.TrackDisplayValue & 255;
+                        // Every transition starts where its predecessor actually was at this event.
+                        trackFade.Begin(sc.Timing, target, duration * 1000f, steppedQuadratic: true);
 
 						float nextDarken = darkenAlpha;
 						if (sc.Type == SceneControlType.TrackShow)
@@ -151,35 +139,31 @@ public class ArcSceneControlManager : MonoBehaviour
 						scaleStart = EvaluateDarkenScale(scaleStart, scaleTarget, scaleStartTiming, scaleDuration, sc.Timing);
 						scaleTarget = new Vector2(1, (nextDarken > 0 ? DarkenShownScaleY() : darkenHiddenScaleY) / darkenShownScale);
 						scaleStartTiming = sc.Timing;
-						scaleDuration = darkenScaleDuration;
+						scaleDuration = nextDarken > 0 ? darkenInScaleDuration : darkenOutDuration;
 					}
 					break;
 				case SceneControlType.HideGroup:
-					var timingGroup = sc.TimingGroup;
-					if (timingGroup != null)
-					{
-						timingGroup.GroupHide = sc.Enable;
-					}
+                    SetGroupHidden(sc.TimingGroup, sc.Enable);
 					break;
 				case SceneControlType.GroupAlpha:
 					if (sc.TimingGroup != null)
 					{
 						// Fade linearly from the group's alpha at sc.Timing, like ArcCreate's key pair.
-						groupAlphaFades.TryGetValue(sc.TimingGroup, out GroupAlphaFade previous);
+						bool hasPrevious = groupAlphaFades.TryGetValue(sc.TimingGroup, out GroupAlphaFade previous);
 						var fade = new GroupAlphaFade
 						{
-							Start = groupAlphaFades.ContainsKey(sc.TimingGroup) ? previous.ValueAt(sc.Timing) : 1,
+							Start = hasPrevious ? previous.ValueAt(sc.Timing) : 1,
 							Target = sc.EffectValue / 255f,
 							Timing = sc.Timing,
 							Duration = sc.Duration,
 						};
 						groupAlphaFades[sc.TimingGroup] = fade;
-						sc.TimingGroup.GroupAlpha = fade.ValueAt(ArcGameplayManager.Instance.ChartTiming);
+						sc.TimingGroup.GroupAlpha = fade.ValueAt(timing);
 					}
 					break;
 				case SceneControlType.EnwidenCamera:
 					{
-						int offset = ArcGameplayManager.Instance.ChartTiming - sc.Timing;
+						int offset = timing - sc.Timing;
 						if (offset <= 0)
 						{
 							enwidenCameraRatio = sc.Enable ? 0 : 1;
@@ -190,14 +174,14 @@ public class ArcSceneControlManager : MonoBehaviour
 						}
 						else
 						{
-							float precent = (ArcGameplayManager.Instance.ChartTiming - sc.Timing) / sc.Duration;
+							float precent = (timing - sc.Timing) / sc.Duration;
 							enwidenCameraRatio = sc.Enable ? precent : 1 - precent;
 						}
 					}
 					break;
 				case SceneControlType.EnwidenLanes:
 					{
-						int offset = ArcGameplayManager.Instance.ChartTiming - sc.Timing;
+						int offset = timing - sc.Timing;
 						if (offset <= 0)
 						{
 							enwidenLaneRatio = sc.Enable ? 0 : 1;
@@ -208,7 +192,7 @@ public class ArcSceneControlManager : MonoBehaviour
 						}
 						else
 						{
-							float precent = (ArcGameplayManager.Instance.ChartTiming - sc.Timing) / sc.Duration;
+							float precent = (timing - sc.Timing) / sc.Duration;
 							enwidenLaneRatio = sc.Enable ? precent : 1 - precent;
 						}
 					}
@@ -216,13 +200,47 @@ public class ArcSceneControlManager : MonoBehaviour
 			}
 		}
 		UpdateEnwidenCameraRatio(enwidenCameraRatio);
-		UpdateLane(laneOpacity, enwidenLaneRatio);
-		int timing = ArcGameplayManager.Instance.ChartTiming;
+		UpdateLane(trackFade.ValueAt(timing, steppedQuadratic: true) / 255f, enwidenLaneRatio);
 		UpdateBackgroundDarkenLayer(
 			EvaluateDarken(darkenStart, darkenTarget, darkenStartTiming, darkenDuration, timing, darkenEaseOut),
 			EvaluateDarkenScale(scaleStart, scaleTarget, scaleStartTiming, scaleDuration, timing));
         UpdateArcahvEffects();
 	}
+
+    private static void SetGroupHidden(ArcTimingGroup group, bool hidden)
+    {
+        if (group == null) DefaultGroupHidden = hidden;
+        else group.GroupHide = hidden;
+    }
+
+    private struct OpacityFade
+    {
+        public int Start, Target, Timing;
+        public float Duration;
+
+        public void Begin(int timing, int target, float duration, bool steppedQuadratic = false)
+        {
+            Start = ValueAt(timing, steppedQuadratic);
+            Target = target;
+            Timing = timing;
+            Duration = duration;
+        }
+
+        public int ValueAt(int timing, bool steppedQuadratic = false)
+        {
+            // Integer opacity mirrors the byte-valued fades. A zero-length transition is
+            // applied immediately when evaluating chart time, even when seeking to its start.
+            if (Duration <= 0) return Target;
+            long elapsed = (long)timing - Timing;
+            if (elapsed <= 0) return Start;
+            if (elapsed >= Duration) return Target;
+            float progress = steppedQuadratic
+                ? (int)(elapsed * 100f / Duration) * .01f
+                : elapsed / Duration;
+            if (steppedQuadratic) progress *= progress;
+            return (int)(Start + (Target - Start) * progress);
+        }
+    }
 
     private readonly Dictionary<ArcTimingGroup, GroupAlphaFade> groupAlphaFades = new Dictionary<ArcTimingGroup, GroupAlphaFade>();
 
@@ -238,8 +256,8 @@ public class ArcSceneControlManager : MonoBehaviour
 
     private GameObject arcahvRoot;
     private CanvasGroup arcahvDistort, arcahvDebris;
-    private AnimationClip debrisShake, redlineFadeIn, redlineShake;
-    private readonly Dictionary<ArcSceneControl, GameObject> redlines = new Dictionary<ArcSceneControl, GameObject>();
+    private RectTransform arcahvDebrisTransform;
+    private readonly Dictionary<ArcSceneControl, SpriteRenderer> redlines = new Dictionary<ArcSceneControl, SpriteRenderer>();
 
     private void LoadArcahvEffects()
     {
@@ -250,17 +268,16 @@ public class ArcSceneControlManager : MonoBehaviour
         arcahvRoot = Instantiate(Resources.Load<GameObject>("AlphaSceneControl/Arcahv"), background);
         arcahvDistort = arcahvRoot.transform.Find("Distort").GetComponent<CanvasGroup>();
         arcahvDebris = arcahvRoot.transform.Find("Debris").GetComponent<CanvasGroup>();
-        debrisShake = Resources.Load<AnimationClip>("AlphaSceneControl/DebrisShake");
-        redlineFadeIn = Resources.Load<AnimationClip>("AlphaSceneControl/redlineFadeIn");
-        redlineShake = Resources.Load<AnimationClip>("AlphaSceneControl/redlineShake");
+        arcahvDebrisTransform = (RectTransform)arcahvDebris.transform;
         var prefab = Resources.Load<GameObject>("AlphaSceneControl/RedlinePrefab");
         foreach (var sc in SceneControls)
         {
             if (sc.Type != SceneControlType.Redline) continue;
             var line = Instantiate(prefab, arcahvRoot.transform);
-            line.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, UnityEngine.Random.Range(300f, 760f));
+            // Keep the position stable when scrubbing, but use discrete design units.
+            line.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, UnityEngine.Random.Range(300, 761));
             line.SetActive(false);
-            redlines.Add(sc, line);
+            redlines.Add(sc, line.GetComponent<SpriteRenderer>());
         }
     }
 
@@ -273,61 +290,62 @@ public class ArcSceneControlManager : MonoBehaviour
         }
         arcahvRoot = null;
         arcahvDistort = arcahvDebris = null;
+        arcahvDebrisTransform = null;
         redlines.Clear();
     }
 
     private void OnDestroy()
     {
+        if (Instance == this) DefaultGroupHidden = false;
         ClearArcahvEffects();
     }
 
-    private struct ArcahvFade
+    private static float DebrisXAt(int timing)
     {
-        public float Start, Target, Timing, Duration;
-        public float ValueAt(float timing)
-        {
-            if (Duration <= 0) return Target;
-            float progress = Mathf.Clamp01((timing - Timing) / Duration);
-            // OutQuad, evaluated in chart time for seeking and pause.
-            return Mathf.Lerp(Start, Target, 1 - (1 - progress) * (1 - progress));
-        }
-        public void Apply(ArcSceneControl sc)
-        {
-            Start = ValueAt(sc.Timing);
-            Target = Mathf.Clamp01(sc.EffectValue / 255f);
-            Timing = sc.Timing;
-            Duration = (sc.Duration == 0 ? 1 : sc.Duration) * 1000;
-        }
+        // The shake continues independently of opacity events: 6 ms move, 70 ms hold, 6 ms return.
+        int phase = timing % 82;
+        if (phase < 0) phase += 82;
+        if (phase < 6) return phase * (4f / 6f);
+        return phase < 76 ? 4 : (82 - phase) * (4f / 6f);
+    }
+
+    private static byte RedlineAlphaAt(long elapsed)
+    {
+        if (elapsed <= 0) return 0;
+        if (elapsed < 50) return (byte)(elapsed * 255 / 50);
+        // After a 50 ms fade-in, fade to 200 in 6 ms, wait 50 ms, then fade back in 6 ms.
+        int phase = (int)((elapsed - 50) % 62);
+        if (phase < 6) return (byte)(255 - phase * (55f / 6f));
+        return phase < 56 ? (byte)200 : (byte)(200 + (phase - 56) * (55f / 6f));
     }
 
     private void UpdateArcahvEffects()
     {
         if (!arcahvRoot) return;
         int timing = ArcGameplayManager.Instance.ChartTiming;
-        var distort = new ArcahvFade();
-        var debris = new ArcahvFade();
+        var distort = new OpacityFade();
+        var debris = new OpacityFade();
         foreach (var sc in orderedSceneControls)
         {
             if (sc.Timing > timing) break;
-            if (sc.Type == SceneControlType.ArcahvDistort) distort.Apply(sc);
-            else if (sc.Type == SceneControlType.ArcahvDebris) debris.Apply(sc);
+            if (sc.Type == SceneControlType.ArcahvDistort)
+                distort.Begin(sc.Timing, Mathf.Clamp(sc.EffectValue, 0, 255), sc.Duration * 1000f);
+            else if (sc.Type == SceneControlType.ArcahvDebris)
+                debris.Begin(sc.Timing, Mathf.Clamp(sc.EffectValue, 0, 255), sc.Duration * 1000f);
         }
-        arcahvDistort.alpha = distort.ValueAt(timing);
-        arcahvDebris.alpha = debris.ValueAt(timing);
-        debrisShake.SampleAnimation(arcahvDebris.gameObject,
-            Mathf.Repeat((timing - debris.Timing) / 1000f, debrisShake.length));
+        arcahvDistort.alpha = distort.ValueAt(timing) / 255f;
+        arcahvDebris.alpha = debris.ValueAt(timing) / 255f;
+        var debrisPosition = arcahvDebrisTransform.anchoredPosition;
+        debrisPosition.x = DebrisXAt(timing);
+        arcahvDebrisTransform.anchoredPosition = debrisPosition;
         foreach (var pair in redlines)
         {
             var sc = pair.Key;
-            float elapsed = (timing - sc.Timing) / 1000f;
-            bool visible = elapsed >= 0 && elapsed <= sc.Duration;
-            pair.Value.SetActive(visible);
-            if (!visible) continue;
-            if (elapsed < redlineFadeIn.length)
-                redlineFadeIn.SampleAnimation(pair.Value, elapsed);
-            else
-                redlineShake.SampleAnimation(pair.Value,
-                    Mathf.Repeat(elapsed - redlineFadeIn.length, redlineShake.length));
+            long elapsed = (long)timing - sc.Timing;
+            bool visible = elapsed >= 0 && elapsed <= sc.Duration * 1000f;
+            var line = pair.Value;
+            line.gameObject.SetActive(visible);
+            if (visible) line.color = new Color32(255, 255, 255, RedlineAlphaAt(elapsed));
         }
     }
 
@@ -382,7 +400,11 @@ public class ArcSceneControlManager : MonoBehaviour
 	{
 		if (duration <= 0) return target;
 		float progress = Mathf.Clamp01((float)(timing - startTiming) / duration);
-		if (easeOut) progress = 1 - Mathf.Pow(1 - progress, 3);
+        if (easeOut)
+        {
+            float remaining = 1 - progress;
+            progress = 1 - remaining * remaining * remaining;
+        }
 		return Mathf.Lerp(start, target, progress);
 	}
 
@@ -390,17 +412,17 @@ public class ArcSceneControlManager : MonoBehaviour
 	{
 		if (duration <= 0) return target;
 		float progress = Mathf.Clamp01((float)(timing - startTiming) / duration);
-		return Vector2.Lerp(start, target, 1 - Mathf.Pow(1 - progress, 3));
+        float remaining = 1 - progress;
+		return Vector2.Lerp(start, target, 1 - remaining * remaining * remaining);
 	}
 
 	// Taller viewports stretch the darken vertically (1280-wide design height 720 -> 960).
 	private static float DarkenShownScaleY()
 	{
-		Camera camera = ArcCameraManager.Instance ? ArcCameraManager.Instance.GameplayCamera : null;
-		float width = camera && camera.pixelWidth > 0 ? camera.pixelWidth : Screen.width;
-		float height = camera && camera.pixelHeight > 0 ? camera.pixelHeight : Screen.height;
-		float designHeight = Mathf.Max(720f, 1280f * height / width);
-		return Mathf.Lerp(darkenShownScale, darkenTallScreenShownScaleY, Mathf.InverseLerp(720f, 960f, designHeight));
+        float blend = ArcCameraManager.Instance
+            ? Mathf.InverseLerp(720f, 960f, ArcCameraManager.Instance.GameplayDesignResolution.y)
+            : Mathf.InverseLerp(720f, 960f, 1280f * Screen.height / Mathf.Max(1, Screen.width));
+		return Mathf.Lerp(darkenShownScale, darkenTallScreenShownScaleY, blend);
 	}
 
 	private RectTransform darkenBackground;

@@ -139,6 +139,7 @@ namespace Arcade.Gameplay
 
 			SkyInputLabel.sprite = skinData.SkyInputLabel.value;
 			SkyInputLine.sprite = skinData.SkyInputLine.value;
+			if (ArcCameraManager.Instance) ArcCameraManager.Instance.ResetSkyInputLine();
 
 			foreach (SpriteRenderer trackLaneDivider in TrackLaneDividers)
 			{

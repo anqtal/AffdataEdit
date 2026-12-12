@@ -208,7 +208,7 @@ namespace Arcade.Gameplay.Chart
 		}
 		public static bool GroupHide(this IHasTimingGroup hasTimingGroup)
 		{
-			return hasTimingGroup.TimingGroup?.GroupHide ?? false;
+			return hasTimingGroup.TimingGroup?.GroupHide ?? ArcSceneControlManager.DefaultGroupHidden;
 		}
 		public static float GroupAlpha(this IHasTimingGroup hasTimingGroup)
 		{
@@ -334,7 +334,8 @@ namespace Arcade.Gameplay.Chart
 				if (Type != SceneControlType.Unknown)
 				{
 					Duration = seconds;
-					if (Type == SceneControlType.HideGroup || Type == SceneControlType.EnwidenCamera || Type == SceneControlType.EnwidenLanes)
+					if (Type == SceneControlType.HideGroup) Enable = argument.data != 0;
+					else if (Type == SceneControlType.EnwidenCamera || Type == SceneControlType.EnwidenLanes)
 						Enable = argument.data > 0;
 					if (Type == SceneControlType.ArcahvDistort || Type == SceneControlType.ArcahvDebris || Type == SceneControlType.Redline)
 						EffectValue = argument.data;
@@ -1515,6 +1516,7 @@ namespace Arcade.Gameplay.Chart
             UseTraceColor = false;
             TraceBodyGold = false;
             bool colorParseSuccess = false;
+            bool angleXSeen = false, angleYSeen = false;
 			var attributeList = attributes.Split('_');
 			foreach (var attribute in attributeList)
 			{
@@ -1573,6 +1575,8 @@ namespace Arcade.Gameplay.Chart
 				Match matchAngleX = Regex.Match(attribute, "^anglex([0-9]+)$");
 				if (matchAngleX.Success)
 				{
+                    if (angleXSeen) continue;
+                    angleXSeen = true;
 					bool result = int.TryParse(matchAngleX.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out AngleX);
 					if (!result)
 					{
@@ -1583,6 +1587,8 @@ namespace Arcade.Gameplay.Chart
 				Match matchAngleY = Regex.Match(attribute, "^angley([0-9]+)$");
 				if (matchAngleY.Success)
 				{
+                    if (angleYSeen) continue;
+                    angleYSeen = true;
 					bool result = int.TryParse(matchAngleY.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out AngleY);
 					if (!result)
 					{

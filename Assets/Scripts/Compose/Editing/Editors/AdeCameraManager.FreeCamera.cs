@@ -36,7 +36,9 @@ namespace Arcade.Compose
 			var manager = ArcCameraManager.Instance;
 			var camera = manager.GameplayCamera;
 			camera.orthographic = false;
-			camera.transform.position = new Vector3(0, 9, Mathf.Lerp(9, 8, manager.AspectBlend));
+			float blend = manager.AspectBlend;
+			camera.fieldOfView = Mathf.Lerp(50, 65, blend);
+			camera.transform.position = new Vector3(0, 9, Mathf.Lerp(9, 8, blend));
 			camera.transform.LookAt(new Vector3(0, -5.5f, -20), Vector3.up);
 		}
 

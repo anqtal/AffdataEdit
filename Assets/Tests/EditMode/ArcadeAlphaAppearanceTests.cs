@@ -1,5 +1,6 @@
 using System.Reflection;
 using Arcade.Gameplay;
+using Arcade.Gameplay.Chart;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.UI;
@@ -49,19 +50,23 @@ public class ArcadeAlphaAppearanceTests
     }
 
     [Test]
-    public void FollowAndRecenterUseAaFrameResponse()
+    public void FollowAndRecenterUseSymmetricReferenceUpdate()
     {
-        Assert.That(ArcadeAlphaAppearance.StepTilt(0, .04f, 1f / 60), Is.EqualTo(.0064f).Within(.000001f));
-        Assert.That(ArcadeAlphaAppearance.StepTilt(0, -.04f, 1f / 60), Is.EqualTo(-.0032f).Within(.000001f));
-        Assert.That(ArcadeAlphaAppearance.StepTilt(.04f, 0, 1f / 60), Is.EqualTo(.0368f).Within(.000001f));
-        Assert.That(ArcadeAlphaAppearance.StepTilt(.00005f, 0, 1f / 60), Is.Zero);
+        Assert.That(ArcadeAlphaAppearance.StepTilt(0, .04f), Is.EqualTo(.0016f).Within(.000001f));
+        Assert.That(ArcadeAlphaAppearance.StepTilt(0, -.04f), Is.EqualTo(-.0016f).Within(.000001f));
+        Assert.That(ArcadeAlphaAppearance.StepTilt(.04f, 0), Is.EqualTo(.0392f).Within(.000001f));
+        Assert.That(ArcadeAlphaAppearance.StepTilt(-.04f, 0), Is.EqualTo(-.0392f).Within(.000001f));
     }
 
-    [TestCase(1280, 720, 50)]
-    [TestCase(1920, 1200, 55)]
-    [TestCase(1024, 768, 65)]
-    [TestCase(2048, 1184, 51.25f)]
-    public void ResetCameraEventUsesExactAaLookAt(int width, int height, float fov)
+    [TestCase(1280, 720, 50, 9f, -7.1f)]
+    [TestCase(1920, 1200, 55, 8.66f, -6.83f)]
+    [TestCase(1024, 768, 65, 8f, -6.3f)]
+    [TestCase(2048, 1184, 51, 8.91f, -7.03f)]
+    [TestCase(2340, 1080, 50, 9f, -8.5f)]
+    [TestCase(2520, 1080, 50, 9f, -8.5f)]
+    [TestCase(1620, 1080, 58.018986f, 8.44f, -6.65f)]
+    [TestCase(1280, 1024, 68.395478f, 8f, -6.3f)]
+    public void ResetCameraEventUsesReferenceLookAt(int width, int height, float fov, float z, float labelX)
     {
         var go = new GameObject("AA camera test");
         var label = new GameObject("Sky label");
@@ -75,10 +80,41 @@ public class ArcadeAlphaAppearanceTests
             manager.SkyInputLabel = label.transform;
             manager.ResetCamera();
             Assert.That(camera.fieldOfView, Is.EqualTo(fov).Within(.0001f));
+            Assert.That(camera.transform.position.z, Is.EqualTo(z).Within(.0001f));
+            Assert.That(label.transform.localPosition.x, Is.EqualTo(labelX).Within(.0001f));
             Vector3 expected = Matrix4x4.LookAt(camera.transform.position, new Vector3(0, -5.5f, -20), Vector3.up).rotation.eulerAngles;
             Assert.That(Quaternion.Angle(Quaternion.Euler(manager.ResetRotation), Quaternion.Euler(expected)), Is.LessThan(.001f));
         }
         finally { Object.DestroyImmediate(go); Object.DestroyImmediate(label); Object.DestroyImmediate(texture); }
+    }
+
+    [Test]
+    public void ZeroCameraEventDoesNotSwitchAutomaticTilt()
+    {
+        var go = new GameObject("Camera no-op test");
+        try
+        {
+            var camera = go.AddComponent<Camera>();
+            var manager = go.AddComponent<ArcCameraManager>();
+            manager.GameplayCamera = camera;
+            var update = typeof(ArcCameraManager).GetMethod("UpdateCameraPosition", BindingFlags.Instance | BindingFlags.NonPublic);
+            manager.Cameras.Add(new ArcCamera { Timing = 0, Duration = 100, CameraType = CameraEaseType.L });
+            update.Invoke(manager, new object[] { 50, 9f });
+            Assert.That(manager.IsReset, Is.True);
+            var position = camera.transform.localPosition;
+            manager.Cameras.Add(new ArcCamera { Timing = 100, Duration = 100, CameraType = CameraEaseType.L, Move = new Vector3(100, 0, 0) });
+            manager.Cameras.Add(new ArcCamera { Timing = 250, Duration = 100, CameraType = CameraEaseType.Qo });
+            update.Invoke(manager, new object[] { 300, 9f });
+            Assert.That(manager.IsReset, Is.False);
+            Assert.That(camera.transform.localPosition.x, Is.EqualTo(position.x - 1f));
+            manager.Cameras.Add(new ArcCamera { Timing = 400, Duration = 100, CameraType = CameraEaseType.Reset });
+            manager.Cameras.Add(new ArcCamera { Timing = 500, Duration = 100, CameraType = CameraEaseType.L });
+            manager.Cameras.Add(new ArcCamera { Timing = 550, Duration = 100, CameraType = CameraEaseType.L });
+            update.Invoke(manager, new object[] { 570, 9f });
+            Assert.That(manager.IsReset, Is.True);
+            Assert.That(camera.transform.localPosition, Is.EqualTo(position));
+        }
+        finally { Object.DestroyImmediate(go); }
     }
 
     [Test]
@@ -103,7 +139,8 @@ public class ArcadeAlphaAppearanceTests
     [TestCase(1280, 720, 0)]
     [TestCase(1280, 960, 0)]
     [TestCase(1560, 720, -50)]
-    public void BackgroundShiftUsesAaCanvasUnits(float width, float height, float offset)
+    [TestCase(1680, 720, -50)]
+    public void BackgroundShiftUsesBoundedCanvasUnits(float width, float height, float offset)
         => Assert.That(ArcadeAlphaAppearance.BackgroundOffset(new Vector2(width, height)), Is.EqualTo(offset).Within(.0001f));
 
     [Test]
@@ -129,7 +166,7 @@ public class ArcadeAlphaAppearanceTests
             var update = typeof(ArcSkinManager).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
             camera.targetTexture = wide;
             update.Invoke(skin, null);
-            Assert.That(skin.Background.rectTransform.anchoredPosition.y, Is.EqualTo(-54.700855f).Within(.0001f));
+            Assert.That(skin.Background.rectTransform.anchoredPosition.y, Is.EqualTo(-50f).Within(.0001f));
             camera.targetTexture = normal;
             update.Invoke(skin, null);
             Assert.That(skin.Background.rectTransform.anchoredPosition, Is.EqualTo(Vector2.zero));

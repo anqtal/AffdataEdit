@@ -45,7 +45,7 @@ namespace Arcade.Gameplay.Chart
             matches.Clear(); result.Clear();
             foreach (var group in groups)
             {
-                if (skipHiddenGroups && group.TimingGroup?.GroupHide == true) continue;
+                if (skipHiddenGroups && (group.TimingGroup?.GroupHide ?? ArcSceneControlManager.DefaultGroupHidden)) continue;
                 ArcTimingManager.Instance.GetRenderRange(group.TimingGroup, out float earliest, out float latest);
                 if (earliest > latest || float.IsNaN(earliest) || float.IsNaN(latest)) continue;
                 if (group.TimingsDirty)
