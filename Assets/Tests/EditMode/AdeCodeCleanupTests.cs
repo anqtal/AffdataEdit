@@ -25,6 +25,134 @@ public class AdeCodeCleanupTests
         typeof(T).GetProperty("Instance").SetValue(null, value);
 
     [Test]
+    public void ChartTimingSnapAndWheelPreserveFirstTieAndBoundaryRules()
+    {
+        var owner = new GameObject("Timing snap test");
+        owner.SetActive(false);
+        var previousGame = ArcGameplayManager.Instance;
+        try
+        {
+            var grid = owner.AddComponent<AdeGridManager>();
+            var game = owner.AddComponent<ArcGameplayManager>();
+            SetInstance(game);
+            Assert.That(grid.AttachTiming(200), Is.EqualTo(200));
+            Assert.That(grid.AttachScroll(200, -2), Is.EqualTo(100));
+            Assert.That(grid.AttachBeatScroll(200, -2), Is.EqualTo(-200));
+            Assert.That(grid.AttachMeasureScroll(200, -2), Is.EqualTo(-1400));
+
+            var lines = ListField<BeatlineProperty>(grid, "beatlineTimings");
+            var beats = ListField<int>(grid, "beatTimings");
+            var measures = ListField<int>(grid, "measureTimings");
+            foreach (int timing in new[] { 100, 200, 300 })
+            {
+                lines.Add(new BeatlineProperty { Timing = timing });
+                beats.Add(timing);
+                measures.Add(timing);
+            }
+            Assert.That(grid.AttachTiming(150), Is.EqualTo(100), "Equal distances keep the first line.");
+            Assert.That(grid.AttachTiming(151), Is.EqualTo(200));
+
+            var modes = new Func<int, float, int>[] { grid.AttachScroll, grid.AttachBeatScroll, grid.AttachMeasureScroll };
+            foreach (var scroll in modes)
+            {
+                game.IsPlaying = false;
+                Assert.That(scroll(150, 1), Is.EqualTo(200));
+                Assert.That(scroll(150, -1), Is.EqualTo(100));
+                Assert.That(scroll(198, 1), Is.EqualTo(200), "Outside the one millisecond tolerance.");
+                Assert.That(scroll(199, 1), Is.EqualTo(300), "Within the one millisecond tolerance.");
+                Assert.That(scroll(201, -1), Is.EqualTo(100));
+                Assert.That(scroll(200, 0), Is.EqualTo(100), "Preserve the previous direction rule.");
+                Assert.That(scroll(80, -1), Is.EqualTo(80));
+                Assert.That(scroll(80, 1), Is.EqualTo(100));
+                Assert.That(scroll(320, 1), Is.EqualTo(320));
+                Assert.That(scroll(320, -1), Is.EqualTo(300));
+                game.IsPlaying = true;
+                Assert.That(scroll(160, 1), Is.EqualTo(300));
+                Assert.That(scroll(160, -1), Is.EqualTo(100));
+            }
+
+            // Paste still uses the first line with strictly less than 2 ms exact
+            // distance, even if another rounded line is nearer and grid is off.
+            lines.Clear();
+            lines.Add(new BeatlineProperty { Timing = 100, ExactTiming = 100.9 });
+            lines.Add(new BeatlineProperty { Timing = 101, ExactTiming = 101.2 });
+            grid.EnableBeatline = false;
+            var fixPaste = typeof(AdeGridManager).GetMethod("FixPasteTiming", InstanceMembers);
+            Assert.That(fixPaste.Invoke(grid, new object[] { 102 }), Is.EqualTo(100));
+            lines[0] = new BeatlineProperty { Timing = 100, ExactTiming = 100 };
+            Assert.That(fixPaste.Invoke(grid, new object[] { 102 }), Is.EqualTo(101));
+        }
+        finally
+        {
+            SetInstance(previousGame);
+            Object.DestroyImmediate(owner);
+        }
+    }
+
+    [Test]
+    public void VerticalSnapPreservesDistanceTieAndVisibilityGates()
+    {
+        var owner = new GameObject("Vertical snap test");
+        owner.SetActive(false);
+        var previousGame = ArcGameplayManager.Instance;
+        var previousCursor = AdeCursorManager.Instance;
+        var previousCamera = ArcCameraManager.Instance;
+        try
+        {
+            var grid = owner.AddComponent<AdeGridManager>();
+            var game = owner.AddComponent<ArcGameplayManager>();
+            var cursor = owner.AddComponent<AdeCursorManager>();
+            var camera = owner.AddComponent<ArcCameraManager>();
+            SetInstance(game);
+            SetInstance(cursor);
+            SetInstance(camera);
+            var wall = typeof(AdeCursorManager).GetField("wallPanelEnabled", InstanceMembers);
+            wall.SetValue(cursor, true);
+            game.Chart = new ArcChart(new RawAffChart());
+            grid.EnableVertical = true;
+            var xs = ListField<float>(grid, "verticalXPositions");
+            var ys = ListField<float>(grid, "verticalYPositions");
+            xs.AddRange(new[] { 0f, .25f });
+            ys.AddRange(new[] { .5f, 1f });
+            Assert.That(grid.AttachVerticalX(.125f), Is.EqualTo(0f));
+            Assert.That(grid.AttachVerticalY(.75f), Is.EqualTo(.5f));
+            xs.RemoveAt(1);
+            Assert.That(grid.AttachVerticalX(.299f), Is.EqualTo(0f));
+            Assert.That(grid.AttachVerticalX(.3f), Is.EqualTo(.3f), "The threshold remains strictly less than 0.3.");
+            Assert.That(float.IsNaN(grid.AttachVerticalX(float.NaN)), Is.True);
+
+            grid.EnableVertical = false;
+            Assert.That(grid.AttachVerticalX(.1f), Is.EqualTo(.1f));
+            grid.EnableVertical = true;
+            wall.SetValue(cursor, false);
+            Assert.That(grid.AttachVerticalX(.1f), Is.EqualTo(.1f));
+            wall.SetValue(cursor, true);
+            game.Chart = null;
+            Assert.That(grid.AttachVerticalX(.1f), Is.EqualTo(.1f));
+            game.Chart = new ArcChart(new RawAffChart());
+            xs.Clear();
+            Assert.That(grid.AttachVerticalX(.1f), Is.EqualTo(.1f));
+
+            var setAxis = typeof(AdeGridManager).GetMethod("SetAxisPositions", InstanceMembers);
+            setAxis.Invoke(grid, new object[] { true, new List<float> { 0, 1 } });
+            setAxis.Invoke(grid, new object[] { false, new List<float> { 0, 1 } });
+            camera.EnwidenRatio = 1;
+            Assert.That(grid.AttachVerticalX(1.21f), Is.EqualTo(1.25f));
+            Assert.That(grid.AttachVerticalY(1.6f), Is.EqualTo(1.61f).Within(.00001f));
+            camera.EnwidenRatio = 0;
+            Assert.That(grid.AttachVerticalX(1.21f), Is.EqualTo(1f));
+            Assert.That(grid.AttachVerticalY(1.6f), Is.EqualTo(1.6f));
+        }
+        finally
+        {
+            SetInstance(previousGame);
+            SetInstance(previousCursor);
+            SetInstance(previousCamera);
+            Object.DestroyImmediate(owner);
+        }
+    }
+
+    [Test]
     public void ReselectFixedTrackUsesLaneBoundsNotHoldTiming()
     {
         var owner = new GameObject("Short Hold track test");

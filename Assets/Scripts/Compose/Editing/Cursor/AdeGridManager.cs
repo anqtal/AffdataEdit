@@ -4,7 +4,6 @@ using UnityEngine;
 using UnityEngine.UI;
 using InputField = TMPro.TMP_InputField;
 using Arcade.Gameplay;
-using System.Linq;
 using Arcade.Compose.MarkingMenu;
 using Newtonsoft.Json;
 using Arcade.Compose.Editing;
@@ -520,97 +519,64 @@ namespace Arcade.Compose
 			for (int i = 0; i < positions.Count; i++)
 			{
 				float distance = Mathf.Abs(positions[i] - value);
+				if (float.IsNaN(distance)) return value;
 				if (distance >= closest) continue;
 				result = positions[i];
 				closest = distance;
 			}
 			return result;
 		}
-		public int AttachScroll(int t, float scroll)
+
+		// Reuse the same scan for subdivisions, beats and measures without allocating
+		// temporary distance lists. As before, equal distances favor the first entry.
+		private static readonly Func<BeatlineProperty, int> BeatlineTime = line => line.Timing;
+		private static readonly Func<int, int> BeatTime = time => time;
+
+		private static int FindNearestTimingIndex<T>(List<T> timings, int t, Func<T, int> getTiming, out int distance)
 		{
-			if (beatlineTimings.Count == 0) return Mathf.RoundToInt(t + 50 * scroll);
-			List<int> deltas = new List<int>();
-			for (int i = 0; i < beatlineTimings.Count; ++i)
+			int index = 0;
+			distance = Mathf.Abs(getTiming(timings[0]) - t);
+			for (int i = 1; i < timings.Count; ++i)
 			{
-				deltas.Add(Mathf.Abs(beatlineTimings[i].Timing - t));
+				int delta = Mathf.Abs(getTiming(timings[i]) - t);
+				if (delta < distance)
+				{
+					distance = delta;
+					index = i;
+				}
 			}
-			int index = deltas.IndexOf(deltas.Min());
-			if (deltas[index] <= 1f || ArcGameplayManager.Instance.IsPlaying)
+			return index;
+		}
+
+		public int AttachScroll(int t, float scroll) => AttachScroll(beatlineTimings, t, scroll, 50, BeatlineTime);
+		public int AttachBeatScroll(int t, float scroll) => AttachScroll(beatTimings, t, scroll, 200, BeatTime);
+		public int AttachMeasureScroll(int t, float scroll) => AttachScroll(measureTimings, t, scroll, 800, BeatTime);
+
+		private int AttachScroll<T>(List<T> timings, int t, float scroll, int fallbackStep, Func<T, int> getTiming)
+		{
+			if (timings.Count == 0) return Mathf.RoundToInt(t + fallbackStep * scroll);
+			int index = FindNearestTimingIndex(timings, t, getTiming, out int distance);
+			if (distance <= 1 || ArcGameplayManager.Instance.IsPlaying)
 			{
-				index += (scroll > 0 ? 1 : -1);
+				index += scroll > 0 ? 1 : -1;
 			}
-			else if (t > beatlineTimings[index].Timing)
+			else if (t > getTiming(timings[index]))
 			{
-				index += (scroll > 0 ? 1 : 0);
+				index += scroll > 0 ? 1 : 0;
 			}
 			else
 			{
-				index += (scroll > 0 ? 0 : -1);
+				index += scroll > 0 ? 0 : -1;
 			}
-			if (index >= deltas.Count) return Mathf.Max(t, beatlineTimings[deltas.Count - 1].Timing);
-			else if (index < 0) return Mathf.Min(t, beatlineTimings[0].Timing);
-			return beatlineTimings[index].Timing;
+			if (index >= timings.Count) return Mathf.Max(t, getTiming(timings[timings.Count - 1]));
+			if (index < 0) return Mathf.Min(t, getTiming(timings[0]));
+			return getTiming(timings[index]);
 		}
-		public int AttachBeatScroll(int t, float scroll)
-		{
-			if (beatTimings.Count == 0) return Mathf.RoundToInt(t + 200 * scroll);
-			List<int> deltas = new List<int>();
-			for (int i = 0; i < beatTimings.Count; ++i)
-			{
-				deltas.Add(Mathf.Abs(beatTimings[i] - t));
-			}
-			int index = deltas.IndexOf(deltas.Min());
-			if (deltas[index] <= 1f || ArcGameplayManager.Instance.IsPlaying)
-			{
-				index += (scroll > 0 ? 1 : -1);
-			}
-			else if (t > beatTimings[index])
-			{
-				index += (scroll > 0 ? 1 : 0);
-			}
-			else
-			{
-				index += (scroll > 0 ? 0 : -1);
-			}
-			if (index >= deltas.Count) return Mathf.Max(t, beatTimings[deltas.Count - 1]);
-			else if (index < 0) return Mathf.Min(t, beatTimings[0]);
-			return beatTimings[index];
-		}
-		public int AttachMeasureScroll(int t, float scroll)
-		{
-			if (measureTimings.Count == 0) return Mathf.RoundToInt(t + 800 * scroll);
-			List<int> deltas = new List<int>();
-			for (int i = 0; i < measureTimings.Count; ++i)
-			{
-				deltas.Add(Mathf.Abs(measureTimings[i] - t));
-			}
-			int index = deltas.IndexOf(deltas.Min());
-			if (deltas[index] <= 1f || ArcGameplayManager.Instance.IsPlaying)
-			{
-				index += (scroll > 0 ? 1 : -1);
-			}
-			else if (t > measureTimings[index])
-			{
-				index += (scroll > 0 ? 1 : 0);
-			}
-			else
-			{
-				index += (scroll > 0 ? 0 : -1);
-			}
-			if (index >= deltas.Count) return Mathf.Max(t, measureTimings[deltas.Count - 1]);
-			else if (index < 0) return Mathf.Min(t, measureTimings[0]);
-			return measureTimings[index];
-		}
+
 		public int AttachTiming(int t)
 		{
 			if (beatlineTimings.Count == 0) return t;
-			List<int> deltas = new List<int>();
-			for (int i = 0; i < beatlineTimings.Count; ++i)
-			{
-				deltas.Add(Mathf.Abs(beatlineTimings[i].Timing - t));
-			}
-			int index = deltas.IndexOf(deltas.Min());
-			return beatlineTimings[index].Timing;
+			return beatlineTimings[FindNearestTimingIndex(beatlineTimings, t, BeatlineTime, out _)].Timing;
 		}
 
         internal int FixPasteTiming(int timing)

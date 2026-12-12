@@ -27,10 +27,9 @@ namespace Arcade.Compose.Editing
         private ArcNote note, before, draft;
         private ArcChart chart;
         private ArcTimingGroup previousGroup;
-        private bool end, right, prepared, moved, wasEditingHold;
+        private bool end, right, prepared, wasEditingHold;
         private Vector2 slideRange;
         private DragMode activeMode;
-        private Vector2 pointerStart;
         private int endpointTiming;
         private Vector3 previewPoint;
         private EditArcEventCommand command;
@@ -81,10 +80,15 @@ namespace Arcade.Compose.Editing
                 var token = new CancellationTokenSource();
                 return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
                 { cancellation = token, keepSelection = true, cancel = () => Finish(false),
-                    task = MoveSelection(targets, Mode, token.Token).WithExceptionLogger() });
+                    task = MoveSelection(targets, Mode, !alt && Mode == DragMode.Position, token.Token).WithExceptionLogger() });
             }
             if (selected.Count != 1) return false;
             if (!BeginDrag(selected[0], Mode, mouse.position.ReadValue())) return false;
+            if (Mode == DragMode.Position && !mouse.middleButton.isPressed)
+            {
+                Finish(true);
+                return true;
+            }
             var cancellation = new CancellationTokenSource();
             return AdeOperationResult.FromOngoingOperation(new AdeOngoingOperation
             {
@@ -107,7 +111,7 @@ namespace Arcade.Compose.Editing
                 longValue.EndTiming = checked(longSource.EndTiming + delta);
         }
 
-        private async UniTask MoveSelection(ArcNote[] targets, DragMode mode, CancellationToken cancellationToken)
+        private async UniTask MoveSelection(ArcNote[] targets, DragMode mode, bool applyOnPress, CancellationToken cancellationToken)
         {
             bool time = mode == DragMode.Time;
             bool horizontalGroup = !time && targets.Any(HasFloatLane);
@@ -145,11 +149,15 @@ namespace Arcade.Compose.Editing
             };
             try
             {
-                if (horizontalGroup) cursor.UpdateDragCursor(timing, anchor);
+                if (horizontalGroup || applyOnPress) cursor.UpdateDragCursor(timing, anchor);
                 while (IsDragging)
                 {
-                    await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
-                    if (!IsDragging || !Application.isFocused || Mouse.current == null || ArcGameplayManager.Instance.Chart != sourceChart) return;
+                    if (!applyOnPress)
+                    {
+                        await UniTask.NextFrame(cancellationToken, cancelImmediately: true);
+                        if (!IsDragging || !Application.isFocused || Mouse.current == null || ArcGameplayManager.Instance.Chart != sourceChart) return;
+                    }
+                    applyOnPress = false;
                     Vector2 pointer = Mouse.current.position.ReadValue();
                     var ray = camera.ScreenPointToRay(pointer);
                     float z = anchorDepthOffset - ArcTimingManager.Instance.CalculatePositionByTiming(timing, group) / 1000f;
@@ -264,7 +272,7 @@ namespace Arcade.Compose.Editing
             note = target; before = (ArcNote)target.Clone(); draft = (ArcNote)target.Clone();
             if (draft is ArcArcTap draftTap) draftTap.Arc = ((ArcArcTap)target).Arc;
             chart = ArcGameplayManager.Instance.Chart;
-            activeMode = mode; end = isEnd; pointerStart = pointer;
+            activeMode = mode; end = isEnd;
             endpointTiming = end ? ((ArcLongNote)note).EndTiming : note.Timing;
             previewPoint = DragEndpointPosition();
             previousGroup = AdeTimingEditor.Instance.currentTimingGroup;
@@ -272,11 +280,11 @@ namespace Arcade.Compose.Editing
             AdeTimingEditor.Instance.SetCurrentTimingGroup(group);
             if (note is ArcHold hold) { wasEditingHold = hold.IsEditing; hold.IsEditing = true; }
             prepared = false;
-            moved = mode == DragMode.Time || note is ArcArcTap;
             command = new EditArcEventCommand(note, draft, true);
             IsDragging = true;
-            if (moved) ApplyPointer(pointer);
+            // Activate the drag cursor before sampling so the first point uses the same snap as held frames.
             UpdateCursor();
+            ApplyPointer(pointer);
             AdeToast.Instance.Show(mode == DragMode.Time || target is ArcArcTap
                 ? (end ? "拖动结束时间" : "拖动开始时间") : (end ? "拖动终点位置" : "拖动起点位置"));
             return true;
@@ -306,8 +314,6 @@ namespace Arcade.Compose.Editing
 
         internal void ApplyPointer(Vector2 pointer)
         {
-            moved |= (pointer - pointerStart).sqrMagnitude >= 4;
-            if (!moved) { UpdateCursor(); return; }
             bool timing = activeMode == DragMode.Time || note is ArcArcTap;
             Ray ray = AdeCursorManager.Instance.GameplayCamera.ScreenPointToRay(pointer);
             if (timing)
@@ -426,7 +432,7 @@ namespace Arcade.Compose.Editing
                 AdeCursorManager.Instance.EndDragCursor();
                 AdeTimingEditor.Instance.SetCurrentTimingGroup(previousGroup);
                 note = before = draft = null; chart = null; command = null; previousGroup = null;
-                prepared = moved = false;
+                prepared = false;
                 AdeValueEditor.Instance.UpdateFields();
             }
         }
