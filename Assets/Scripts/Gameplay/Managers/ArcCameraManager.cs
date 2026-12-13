@@ -169,44 +169,10 @@ namespace Arcade.Gameplay
 
 		private void UpdateCameraPosition(int currentTiming, float baseZ)
 		{
-			for (int i = 0; i < Cameras.Count; ++i)
-			{
-				ArcCamera c = Cameras[i];
-				if (c.Timing > currentTiming) break;
-				c.Update(currentTiming);
-				if (c.CameraType == Chart.CameraEaseType.Reset)
-				{
-					for (int r = 0; r < i; ++r)
-					{
-						ArcCamera cr = Cameras[r];
-						cr.Update(c.Timing);
-					}
-				}
-			}
-			Vector3 resetPosition = ResetPositionAt(baseZ);
-			Vector3 resetRotation = ResetRotationAt(baseZ);
-			Vector3 position = resetPosition;
-			Vector3 rotation = resetRotation;
-			IsReset = true;
-			foreach (var c in Cameras)
-			{
-				if (c.Timing > currentTiming) break;
-				if (c.CameraType == Chart.CameraEaseType.Reset)
-				{
-					IsReset = true;
-					position = resetPosition;
-					rotation = resetRotation;
-				}
-				else
-				{
-					// A zero movement and zero rotation are a no-op, including for automatic tilt.
-					if (c.Move.Equals(Vector3.zero) && c.Rotate.Equals(Vector3.zero)) continue;
-					IsReset = false;
-				}
-				position += new Vector3(-c.Move.x, c.Move.y, c.Move.z) * c.Percent / 100;
-				rotation += new Vector3(-c.Rotate.y, -c.Rotate.x, c.Rotate.z) * c.Percent;
-			}
-			GameplayCamera.transform.localPosition = position;
+			var pose = CameraTimeline.Evaluate(Cameras, currentTiming, ResetPositionAt(baseZ), ResetRotationAt(baseZ));
+			IsReset = pose.IsReset;
+			Vector3 rotation = pose.EulerAngles;
+			GameplayCamera.transform.localPosition = pose.Position;
 			GameplayCamera.transform.localRotation = Quaternion.Euler(0, 0, rotation.z) * Quaternion.Euler(rotation.x, rotation.y, 0);
 		}
 		private void UpdateCameraTilt(float baseZ)
