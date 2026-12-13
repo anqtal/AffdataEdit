@@ -136,7 +136,17 @@ namespace Arcade.Gameplay
                 Geometry[index] = new PreparedGeometry { Bounds = bounds, Visible = visible };
                 var key = Keys[index];
                 key.Culled = !visible;
-                if (visible && !IsFlatSprite(key.ArcGroup))
+                if (visible && key.ArcTapModel)
+                {
+                    if (key.Order == TransparentArcTapOrder)
+                    {
+                        // MeshCommand uses the transformed model origin even for asymmetric submeshes.
+                        var transform = input.Data.Transform;
+                        var origin = new Vector3(transform.m03, transform.m13, transform.m23);
+                        key.Distance = Vector3.Dot(origin - CameraPosition, CameraForward);
+                    }
+                }
+                else if (visible && !IsFlatSprite(key.ArcGroup))
                 {
                     Vector3 offset = center - CameraPosition;
                     key.Distance = Orthographic ? Vector3.Dot(offset, CameraForward) : offset.sqrMagnitude;

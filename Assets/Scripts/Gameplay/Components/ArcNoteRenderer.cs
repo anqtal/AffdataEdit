@@ -151,12 +151,13 @@ namespace Arcade.Gameplay
             var data = NoteInstance.Create(parent * tap.ModelMatrix, 3, tap.Selected);
             data.HighColor = tap.TintColor;
             data.Options.y = tap.Alpha;
-            int order = ArcTopOrder(data.Transform.m23);
+            float opacity = data.HighColor.w * data.Options.y;
             for (int submesh = 0, count = tap.Arc.IsSfx ? sfxTapSubmeshes : normalTapSubmeshes; submesh < count; submesh++)
             {
                 Material material = tap.Arc.IsSfx ? (submesh == 0 ? manager.SfxArcTapNoteMaterial : manager.SfxArcTapCoreMaterial) : manager.ArcTapMaterial;
                 var style = GetStyle(material);
                 data.UvTransform = style.Uv;
+                int order = style.TransparentMesh || opacity < 1f ? TransparentArcTapOrder : OpaqueArcTapOrder;
                 Submit(mesh, style.Texture, data, "ArcTap", order, style.Queue, submesh, depthWrite: 1, note: tap);
             }
             var shadow = tap.Arc.IsSfx ? sfxTapShadow : normalTapShadow;
@@ -292,13 +293,17 @@ namespace Arcade.Gameplay
             }
             EnsureSortCapacity(items.Count + 1);
             frameInputs[items.Count] = new FrameInput { Data = data, LocalBounds = localBounds, Connection = sortGroup == ArcSortGroup.Connection, ConnectionEnd = connectionEnd, ConnectionNormal = connectionNormal };
-            sortKeys[items.Count] = new SortKey { Index = items.Count, LayerValue = sortingLayer.value, Order = order, Queue = queue,
+            bool arcTapModel = note is ArcArcTap;
+            // At order zero the 3D transparent queue precedes ordinary 2D commands.
+            // All model materials share its priority; their texture or queue cannot override camera depth.
+            sortKeys[items.Count] = new SortKey { Index = items.Count, LayerValue = sortingLayer.value, Order = order,
+                Queue = arcTapModel ? -1 : queue, ArcTapModel = arcTapModel,
                 DistanceOrdered = layer == "Arc" && (sortGroup == ArcSortGroup.Default || sortGroup == ArcSortGroup.Connection),
                 ArcGroup = sortGroup };
             items.Add(new Item { Note = note, Mesh = mesh, Texture = texture ? texture : whiteTexture,
                 Layer = sortingLayer.id, LayerValue = sortingLayer.value, Order = order, Queue = queue,
-                Submesh = submesh, DepthWrite = depthWrite, DepthTest = (int)(IsFlatSprite(sortGroup)
-                    ? CompareFunction.Always : CompareFunction.LessEqual) });
+                Submesh = submesh, DepthWrite = depthWrite, DepthTest = (int)(arcTapModel ? CompareFunction.Less :
+                    IsFlatSprite(sortGroup) ? CompareFunction.Always : CompareFunction.LessEqual) });
         }
         private Material GetMaterial(Item item)
         {
@@ -307,6 +312,8 @@ namespace Arcade.Gameplay
             material = new Material(Resources.Load<Shader>("NoteIndirect")) { name = "Indirect notes", enableInstancing = true, renderQueue = item.Queue };
             if (item.ResidentTap) material.EnableKeyword("_RESIDENT_TAP");
             material.SetInt("_ZWrite", item.DepthWrite); material.SetInt("_ZTest", item.DepthTest);
+            // Only the ArcTap mesh state uses strict depth testing and back-face culling.
+            if (item.DepthTest == (int)CompareFunction.Less) material.SetInt("_Cull", (int)CullMode.Back);
             if (slideLines) material.SetTexture("_ArchTexture", slideLines);
             if (slideDots) material.SetTexture("_DotTexture", slideDots);
             materials.Add(key, material);

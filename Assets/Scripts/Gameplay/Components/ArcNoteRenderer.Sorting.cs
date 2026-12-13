@@ -12,12 +12,13 @@ namespace Arcade.Gameplay
     {
         internal enum ArcSortGroup : byte { Default, Flat, Body, TapShadow, Connection }
         private static bool IsFlatSprite(ArcSortGroup group) => group == ArcSortGroup.Flat || group == ArcSortGroup.Body;
+        private const int OpaqueArcTapOrder = -11, TransparentArcTapOrder = 0;
 
         private struct SortKey
         {
             public int Index, LayerValue, Order, Queue;
             public ArcSortGroup ArcGroup;
-            public bool Culled, DistanceOrdered;
+            public bool Culled, DistanceOrdered, ArcTapModel;
             public float Distance, PrimaryDistance;
         }
         private SortKey[] sortKeys = Array.Empty<SortKey>();
@@ -77,10 +78,10 @@ namespace Arcade.Gameplay
             }.Schedule(items.Count, 64);
             preparation.Complete();
             PrepareConnectionFallbacks();
-            // Instance packing starts after sorting. Borrow that storage for the sprite queue.
-            var spriteKeys = packedInstances.Reinterpret<byte>(UnsafeUtility.SizeOf<NoteInstance>())
-                .GetSubArray(0, items.Count * UnsafeUtility.SizeOf<SortKey>()).Reinterpret<SortKey>(1);
-            new SortVisibleJob { Keys = nativeSortKeys.GetSubArray(0, items.Count), Sprites = spriteKeys }.Schedule().Complete();
+            // One instance has room for both temporary keys. Packing starts after sorting.
+            var queueKeys = packedInstances.Reinterpret<byte>(UnsafeUtility.SizeOf<NoteInstance>())
+                .GetSubArray(0, items.Count * (2 * UnsafeUtility.SizeOf<SortKey>())).Reinterpret<SortKey>(1);
+            new SortVisibleJob { Keys = nativeSortKeys.GetSubArray(0, items.Count), QueueKeys = queueKeys }.Schedule().Complete();
             NativeArray<SortKey>.Copy(nativeSortKeys, sortKeys, items.Count);
             visibleItemCount = 0;
             while (visibleItemCount < items.Count && !sortKeys[visibleItemCount].Culled) visibleItemCount++;
@@ -92,31 +93,41 @@ namespace Arcade.Gameplay
         [BurstCompile(CompileSynchronously = true)]
         private struct SortVisibleJob : IJob
         {
-            public NativeArray<SortKey> Keys, Sprites;
+            public NativeArray<SortKey> Keys, QueueKeys;
             public void Execute()
             {
-                int sprites = 0, other = 0;
+                var negative = QueueKeys.GetSubArray(0, Keys.Length);
+                var transparent = QueueKeys.GetSubArray(Keys.Length, Keys.Length);
+                int negativeCount = 0, transparentCount = 0, other = 0;
                 for (int i = 0; i < Keys.Length; i++)
                 {
                     var key = Keys[i];
                     if (key.Culled) continue;
-                    if (IsFlatSprite(key.ArcGroup)) Sprites[sprites++] = key;
+                    if (key.ArcTapModel && key.Order == TransparentArcTapOrder) transparent[transparentCount++] = key;
+                    else if (IsFlatSprite(key.ArcGroup) || key.ArcTapModel) negative[negativeCount++] = key;
                     else Keys[other++] = key;
                 }
-                int visible = other + sprites;
-                var comparer = new SortComparer();
-                if (other > 1) Keys.GetSubArray(0, other).Sort(comparer);
-                SortFlatSprites(Sprites, sprites);
-                // Both lists are in layer order. Merge backwards so unconsumed keys stay intact.
-                int end = visible;
-                while (sprites > 0 && other > 0)
-                {
-                    if (comparer.Compare(Keys[other - 1], Sprites[sprites - 1]) > 0)
-                        Keys[--end] = Keys[--other];
-                    else Keys[--end] = Sprites[--sprites];
-                }
-                if (sprites > 0) NativeArray<SortKey>.Copy(Sprites, Keys, sprites);
+                if (other > 1) Keys.GetSubArray(0, other).Sort(new SortComparer());
+                MergeQueue(negative, negativeCount, other);
+                MergeQueue(transparent, transparentCount, other + negativeCount);
+                int visible = other + negativeCount + transparentCount;
                 if (visible < Keys.Length) Keys[visible] = new SortKey { Culled = true };
+            }
+
+            private void MergeQueue(NativeArray<SortKey> queue, int count, int existing)
+            {
+                if (count == 0) return;
+                SortNativeQueue(queue, count);
+                var comparer = new SortComparer();
+                // Merge backwards so unconsumed keys in the destination stay intact.
+                int end = existing + count;
+                while (count > 0 && existing > 0)
+                {
+                    if (comparer.Compare(Keys[existing - 1], queue[count - 1]) > 0)
+                        Keys[--end] = Keys[--existing];
+                    else Keys[--end] = queue[--count];
+                }
+                if (count > 0) NativeArray<SortKey>.Copy(queue, Keys, count);
             }
         }
 

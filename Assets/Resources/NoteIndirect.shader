@@ -5,13 +5,14 @@ Shader "Arcade/NoteIndirect"
         _MainTex ("Skin", 2D) = "white" {}
         _ZWrite ("Depth write", Float) = 0
         _ZTest ("Depth test", Float) = 4
+        _Cull ("Cull mode", Float) = 0
         _ArchTexture ("Slide lines", 2D) = "black" {}
         _DotTexture ("Slide dots", 2D) = "black" {}
     }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent" }
-        Cull Off ZWrite [_ZWrite] ZTest [_ZTest]
+        Cull [_Cull] ZWrite [_ZWrite] ZTest [_ZTest]
         Blend One OneMinusSrcAlpha
         Pass
         {

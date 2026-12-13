@@ -5,6 +5,7 @@ Shader "Arcade/ArcTap"
 		_MainTex ("Texture", 2D) = "white" {}
 		[PerRendererData] _Color ("Color", Color) = (1,1,1,1)
 		[PerRendererData] _Alpha ("Alpha", Float) = 1
+		[ToggleUI] _TransparentMesh ("Always sort mesh as transparent", Float) = 0
 	}
 	SubShader
 	{

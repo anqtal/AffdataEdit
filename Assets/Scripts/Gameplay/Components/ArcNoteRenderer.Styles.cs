@@ -17,6 +17,7 @@ namespace Arcade.Gameplay
             public Texture Texture;
             public Vector4 Uv;
             public int Queue;
+            public bool TransparentMesh;
         }
         private struct SpriteGeometry
         {
@@ -26,6 +27,7 @@ namespace Arcade.Gameplay
         }
         private readonly Dictionary<SpriteRenderer, SpriteStyle> spriteStyles = new Dictionary<SpriteRenderer, SpriteStyle>();
         private readonly Dictionary<Material, MaterialStyle> materialStyles = new Dictionary<Material, MaterialStyle>();
+        private static readonly int TransparentMeshId = Shader.PropertyToID("_TransparentMesh");
         private readonly Dictionary<Sprite, SpriteGeometry> spriteGeometry = new Dictionary<Sprite, SpriteGeometry>();
         private SpriteRenderer normalTapShadow, sfxTapShadow;
         private int normalTapSubmeshes, sfxTapSubmeshes;
@@ -64,7 +66,8 @@ namespace Arcade.Gameplay
         {
             if (materialStyles.TryGetValue(material, out var result)) return result;
             Vector2 scale = material.mainTextureScale, offset = material.mainTextureOffset;
-            result = new MaterialStyle { Texture = material.mainTexture, Uv = new Vector4(scale.x, scale.y, offset.x, offset.y), Queue = material.renderQueue };
+            result = new MaterialStyle { Texture = material.mainTexture, Uv = new Vector4(scale.x, scale.y, offset.x, offset.y),
+                Queue = material.renderQueue, TransparentMesh = material.HasFloat(TransparentMeshId) && material.GetFloat(TransparentMeshId) != 0 };
             materialStyles.Add(material, result);
             return result;
         }
