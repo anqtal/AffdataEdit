@@ -136,9 +136,12 @@ namespace Arcade.Gameplay
                 Geometry[index] = new PreparedGeometry { Bounds = bounds, Visible = visible };
                 var key = Keys[index];
                 key.Culled = !visible;
-                Vector3 offset = center - CameraPosition;
-                key.Distance = Orthographic ? Vector3.Dot(offset, CameraForward) : offset.sqrMagnitude;
-                key.PrimaryDistance = key.DistanceOrdered ? key.Distance : 0;
+                if (visible && !IsFlatSprite(key.ArcGroup))
+                {
+                    Vector3 offset = center - CameraPosition;
+                    key.Distance = Orthographic ? Vector3.Dot(offset, CameraForward) : offset.sqrMagnitude;
+                    key.PrimaryDistance = key.DistanceOrdered ? key.Distance : 0;
+                }
                 Keys[index] = key;
             }
             internal static Bounds TransformBounds(Bounds bounds, Matrix4x4 matrix)

@@ -919,7 +919,9 @@ namespace Arcade.Gameplay.Chart
             var group = TimingGroup;
             Vector3 direction = group == null || (group.AngleX == 0 && group.AngleY == 0)
                 ? Vector3.forward : this.FallDirection();
-            layerPosition = (Vector3)GetConnectionPosition() - forwardDistance * direction;
+            Vector2 center = GetConnectionCenter();
+            center.y -= .5f;
+            layerPosition = (Vector3)center - forwardDistance * direction;
             layerPosition.z += NoteMeshDefinitions.ArcTapCenter.z;
 		}
 
@@ -970,13 +972,13 @@ namespace Arcade.Gameplay.Chart
             }
         }
 
-        internal Vector2 GetConnectionPosition()
+        internal Vector2 GetConnectionCenter()
         {
             if (IsConvertedVariousSizedArctap)
-                return new Vector2(ArcAlgorithm.ArcXToWorld((Arc.XStart + Arc.XEnd) / 2f), ArcAlgorithm.ArcYToWorld(Arc.YStart) - 0.5f);
+                return new Vector2(ArcAlgorithm.ArcXToWorld((Arc.XStart + Arc.XEnd) / 2f), ArcAlgorithm.ArcYToWorld(Arc.YStart));
             float progress = Arc.EndTiming == Arc.Timing ? 0 : (Timing - Arc.Timing) / (float)(Arc.EndTiming - Arc.Timing);
             return new Vector2(ArcAlgorithm.ArcXToWorld(ArcAlgorithm.X(Arc.XStart, Arc.XEnd, progress, Arc.CurveType)),
-                ArcAlgorithm.ArcYToWorld(ArcAlgorithm.Y(Arc.YStart, Arc.YEnd, progress, Arc.CurveType)) - 0.5f);
+                ArcAlgorithm.ArcYToWorld(ArcAlgorithm.Y(Arc.YStart, Arc.YEnd, progress, Arc.CurveType)));
         }
 
         internal void ForgetConnection(ArcTap tap)

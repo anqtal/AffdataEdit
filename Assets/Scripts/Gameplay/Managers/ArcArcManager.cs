@@ -175,25 +175,31 @@ namespace Arcade.Gameplay
                 arc.arcRenderer.Build();
         }
 
-        internal static ArcArc FindShadowSuccessor(ArcArc arc)
+        internal static float GetSlamShadowOffsetX(ArcArc arc, ArcTimingManager timing)
         {
             var group = arc.ArcGroup;
-            if (group == null) return null;
-            // Groups are timing-sorted. The last matching successor owns a branching slam.
+            if (arc.Timing != arc.EndTiming || arc.YStart != arc.YEnd || group == null || group.Count < 2)
+                return 0;
+
+            // Start at the slam's timestamp and visit only its forward connections in group order.
             int low = 0, high = group.Count;
             while (low < high)
             {
                 int mid = low + (high - low) / 2;
-                if ((long)group[mid].Timing < (long)arc.EndTiming + 10) low = mid + 1;
+                if (group[mid].Timing < arc.Timing) low = mid + 1;
                 else high = mid;
             }
-            for (int i = low - 1; i >= 0 && group[i] != arc; i--)
+            bool passedSlam = false;
+            for (int i = low; i < group.Count; i++)
             {
                 var next = group[i];
-                if ((long)next.Timing < (long)arc.EndTiming - 9) break;
-                if (Connected(arc, next)) return next;
+                if ((long)next.Timing > (long)arc.EndTiming + 9) break;
+                if (next == arc) passedSlam = true;
+                else if (passedSlam && Connected(arc, next) &&
+                    ArcArcVisual.TryGetShadowCrossing(next, timing, out float offsetX))
+                    return offsetX;
             }
-            return null;
+            return 0;
         }
 
         private static bool Connected(ArcArc a, ArcArc b) => a != b

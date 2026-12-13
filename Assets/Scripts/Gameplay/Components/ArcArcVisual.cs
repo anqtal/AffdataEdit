@@ -46,7 +46,7 @@ namespace Arcade.Gameplay
 		internal int BuiltRenderEndTiming { get; private set; }
 		private int zeroLengthVoidArcDisappearTime = int.MaxValue;
         private bool projectsShadow;
-        private Vector2 slamEndX;
+        private float slamShadowOffsetX;
 
 		public ArcArc Arc => arc;
 		public bool EnableHead => headEnable;
@@ -207,12 +207,11 @@ namespace Arcade.Gameplay
 			var skin = Skin;
 			var parent = Parent;
 			var gold = skin.TraceBodyGoldTexture;
-			int noteKey = ArcRenderOrder.NoteKey(arc.TimingGroup?.Id ?? 0, arc.Timing, arc.EndTiming, arc.Color);
             Color shadowTint = projectsShadow
                 ? ArcSkinManager.Instance.GetSegmentShadowTint(arc) : Color.clear;
 			for (int i = 0; i < segments.Count; i++)
 				segments[i].Submit(renderer, parent, skin.DefaultTexture, skin.HighlightTexture, gold, arc.Color,
-					ArcRenderOrder.SegmentKey(noteKey, i, arc.IsVoid), arc, shadowTint, slamEndX);
+					arc, shadowTint, slamShadowOffsetX);
 			renderer.SubmitHead(this, parent, highlighted ? skin.HighlightTexture : skin.DefaultTexture);
 			var height = skin.HeightIndicatorRenderer;
 			if (heightIndicatorEnable)
@@ -289,15 +288,8 @@ namespace Arcade.Gameplay
             // The projection gate uses time per unit. At +0 BPM this is +infinity:
             // the regular strip collapses, but an instantaneous slam still has depth.
             projectsShadow = 1f / startVelocity > 0;
-			float SegmentZ(float offset)
-			{
-				if (!ArcArcRenderer.AllowCrossTiming) return -offset * startVelocity / 1000f;
-				float time = arc.Timing + offset;
-				int whole = Mathf.FloorToInt(time);
-				float position = timingManager.CalculatePositionByTimingAndStart(arc.Timing, whole, arc.TimingGroup)
-					+ (time - whole) * timingManager.CalculateVelocityAtTiming(whole, arc.TimingGroup);
-				return -position / 1000f;
-			}
+            slamShadowOffsetX = projectsShadow && !arc.IsVoid && duration == 0 && segmentCount > 0
+                ? ArcArcManager.GetSlamShadowOffsetX(arc, timingManager) : 0;
 
 			float endHeight = arc.YStart;
 			Vector3 start = new Vector3();
@@ -311,31 +303,75 @@ namespace Arcade.Gameplay
 				start = end;
 				endHeight = last ? arc.YEnd : ArcAlgorithm.Y(arc.YStart, arc.YEnd, progress, arc.CurveType);
 				float x = last ? arc.XEnd : ArcAlgorithm.X(arc.XStart, arc.XEnd, progress, arc.CurveType);
-				end = new Vector3(ArcAlgorithm.ArcXToWorld(x), ArcAlgorithm.ArcYToWorld(endHeight), SegmentZ(endOffset));
+				end = new Vector3(ArcAlgorithm.ArcXToWorld(x), ArcAlgorithm.ArcYToWorld(endHeight),
+					SegmentZ(arc, timingManager, startVelocity, endOffset));
 				// Extend geometry to the successor while preserving zero-duration slam timing.
                 var segment = segments[i];
                 segment.BuildSegment(start, end, arc.IsVoid ? ArcArcRenderer.OffsetVoid : ArcArcRenderer.OffsetNormal,
                     arc.Timing + fromOffset, last ? arc.EndTiming : arc.Timing + endOffset, endHeight);
-                if (projectsShadow && !arc.IsVoid && segment.FromTiming == segment.ToTiming)
-                    slamEndX = GetSlamEndX(segment, timingManager);
 			}
 			HighColor = GetColor(true);
 			LowColor = GetColor(false);
 		}
 
-        private Vector2 GetSlamEndX(ArcSegmentData segment, ArcTimingManager timing)
+        private static float SegmentZ(ArcArc note, ArcTimingManager timing, float startVelocity, float offset)
         {
-            var next = ArcArcManager.FindShadowSuccessor(arc);
-            if (next == null) return new Vector2(segment.ToPos.x, segment.ToPos.x);
-            float length = (next.RenderEndTiming - next.Timing)
-                * timing.CalculateVelocityAtTiming(next.Timing, next.TimingGroup);
-            float distance = 3000f + segment.ToPos.z - segment.FromPos.z;
-            float progress = length != 0 && distance <= length ? distance / length : 0;
-            float near = ArcAlgorithm.ArcXToWorld(next.XStart);
-            float far = ArcAlgorithm.ArcXToWorld(ArcAlgorithm.X(next.XStart, next.XEnd, progress, next.CurveType));
-            far = segment.FromPos.x > segment.ToPos.x
-                ? Mathf.Min(far, segment.FromPos.x) : Mathf.Max(far, segment.FromPos.x);
-            return new Vector2(near, far);
+            if (!ArcArcRenderer.AllowCrossTiming) return -offset * startVelocity / 1000f;
+            float time = note.Timing + offset;
+            int whole = Mathf.FloorToInt(time);
+            float position = timing.CalculatePositionByTimingAndStart(note.Timing, whole, note.TimingGroup)
+                + (time - whole) * timing.CalculateVelocityAtTiming(whole, note.TimingGroup);
+            return -position / 1000f;
+        }
+
+        internal static bool TryGetShadowCrossing(ArcArc next, ArcTimingManager timing, out float offsetX)
+        {
+            offsetX = 0;
+            int duration = next.EndTiming - next.Timing;
+            int renderDuration = Mathf.Max(next.EndTiming, next.RenderEndTiming) - next.Timing;
+            const float targetZ = -ArcSegmentData.SlamShadowDepth;
+            float velocity = timing.CalculateVelocityAtTiming(next.Timing, next.TimingGroup);
+            if (renderDuration <= 0) return false;
+
+            // Stream the same intervals as ArcSampling.FillProgress; a successor need not have a live visual.
+            float rate = (duration < 1000 ? 14f : 7f) * next.EffectiveSmoothness;
+            double step = 1.0 / (renderDuration / 1000.0 * rate);
+            if (!(step > 0)) step = 1;
+            double previous = 0;
+            if (!ArcArcRenderer.AllowCrossTiming)
+            {
+                float endZ = SegmentZ(next, timing, velocity, renderDuration);
+                if (endZ > targetZ) return false;
+                // At constant velocity we can jump directly to the last sample before the crossing.
+                double crossing = (double)targetZ / endZ;
+                previous = System.Math.Max(0, (System.Math.Ceiling(crossing / step) - 1) * step);
+            }
+            float previousZ = SegmentZ(next, timing, velocity, (float)(previous * renderDuration));
+            // Rounding a sample to float can place it exactly on the target.
+            if (previous > 0 && previousZ <= targetZ)
+            {
+                previous = System.Math.Max(0, previous - step);
+                previousZ = SegmentZ(next, timing, velocity, (float)(previous * renderDuration));
+            }
+            while (previous < 1)
+            {
+                double progress = System.Math.Min(previous + step, 1);
+                if (progress <= previous) break;
+                float z = SegmentZ(next, timing, velocity, (float)(progress * renderDuration));
+                if (z <= targetZ && previousZ > targetZ)
+                {
+                    // The crossing interval's slope moves only the far corner of the slam.
+                    float x0 = ArcAlgorithm.X(next.XStart, next.XEnd, (float)previous, next.CurveType);
+                    float x1 = progress == 1 ? next.XEnd :
+                        ArcAlgorithm.X(next.XStart, next.XEnd, (float)progress, next.CurveType);
+                    offsetX = (ArcAlgorithm.ArcXToWorld(x1) - ArcAlgorithm.ArcXToWorld(x0))
+                        * (targetZ / (z - previousZ));
+                    return true;
+                }
+                previous = progress;
+                previousZ = z;
+            }
+            return false;
         }
 
 		public void UpdateArc()

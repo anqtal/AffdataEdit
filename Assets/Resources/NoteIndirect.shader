@@ -125,7 +125,7 @@ Shader "Arcade/NoteIndirect"
                 else
                 {
                     c = SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,uv);
-                    if (mode == 1 || mode == 3) c.a = 1;
+                    if (mode == 3) c.a = 1;
                     if (mode == 2)
                         c *= lerp(n.lowColor,n.highColor,saturate(abs(lerp(n.clipHeight.z,n.clipHeight.w,input.uv.y))));
                     else c *= n.highColor;

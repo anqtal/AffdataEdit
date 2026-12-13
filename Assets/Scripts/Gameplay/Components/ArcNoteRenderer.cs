@@ -106,6 +106,10 @@ namespace Arcade.Gameplay
             FlushTapChanges();
             ArcTimingManager.Instance.SubmitBeatlines(this, cameraForFrame);
             Arcade.Compose.AdeGridManager.Instance?.SubmitGrid(this, cameraForFrame);
+            foreach (var hold in ArcHoldNoteManager.Instance.RenderingHolds)
+                if (hold.Enable) SubmitGroundNote(hold.RenderMatrix,
+                    hold.Highlight ? ArcHoldNoteManager.Instance.HighlightSprite : ArcHoldNoteManager.Instance.DefaultSprite,
+                    hold.Selected, hold.Alpha, hold.From, hold.To, 1, ArcHoldNoteManager.Instance.HoldNoteMatrial.renderQueue, hold);
             var taps = ArcTapNoteManager.Instance;
             var sprite = taps.DefaultSprite;
             if (sprite)
@@ -114,9 +118,9 @@ namespace Arcade.Gameplay
                 Texture texture = sprite.texture;
                 int queue = taps.ShaderdMaterial.renderQueue;
                 int layer = SortingLayer.NameToID("Note"), layerValue = SortingLayer.GetLayerValueFromID(layer);
-                var template = new Item { Mesh = mesh, Texture = texture, Layer = layer, LayerValue = layerValue, Order = 1, Queue = queue, DepthTest = 4 };
+                var template = new Item { Mesh = mesh, Texture = texture, Layer = layer, LayerValue = layerValue, Order = 1, Queue = queue, DepthTest = (int)CompareFunction.Always };
                 var input = new FrameInput { Data = NoteInstance.Create(Matrix4x4.identity, 0), LocalBounds = mesh.bounds };
-                var key = new SortKey { LayerValue = layerValue, Order = template.Order, Queue = queue };
+                var key = new SortKey { LayerValue = layerValue, Order = template.Order, Queue = queue, ArcGroup = ArcSortGroup.Flat };
                 foreach (var tap in taps.RenderingTaps)
                 {
                     if (tap.GpuPresentationFrame == Time.frameCount)
@@ -130,10 +134,6 @@ namespace Arcade.Gameplay
                     SubmitConnections(tap);
                 }
             }
-            foreach (var hold in ArcHoldNoteManager.Instance.RenderingHolds)
-                if (hold.Enable) SubmitGroundNote(hold.RenderMatrix,
-                    hold.Highlight ? ArcHoldNoteManager.Instance.HighlightSprite : ArcHoldNoteManager.Instance.DefaultSprite,
-                    hold.Selected, hold.Alpha, hold.From, hold.To, 1, ArcHoldNoteManager.Instance.HoldNoteMatrial.renderQueue, hold);
             foreach (var arc in ArcArcManager.Instance.RenderingArcs)
                 if (arc.Enable && arc.arcRenderer != null) arc.arcRenderer.Submit(this);
             foreach (var tap in ArcArcManager.Instance.RenderingArcTaps) SubmitArcTap(tap);
@@ -169,7 +169,7 @@ namespace Arcade.Gameplay
                 Matrix4x4 local = tap.GetShadowMatrix(sprite.Bounds, style.Rotation);
                 var shadowData = NoteInstance.Create(parent * local * style.Flip, 0);
                 shadowData.HighColor = color;
-                Submit(sprite.Mesh, sprite.Texture, shadowData, "Arc", 2, style.Queue, arcTapShadow: true);
+                Submit(sprite.Mesh, sprite.Texture, shadowData, "Arc", 2, style.Queue, sortGroup: ArcSortGroup.TapShadow);
             }
         }
 
@@ -191,13 +191,15 @@ namespace Arcade.Gameplay
             {
                 if (!connectionPositions.TryGetValue(arcTap, out Vector2 position))
                 {
-                    position = arcTap.GetConnectionPosition();
+                    position = arcTap.GetConnectionCenter();
+                    // End relative to the raised Tap. The ArcTap end stays in its original plane.
+                    position.y -= .5f + ArcTapNoteManager.RenderHeight;
                     connectionPositions.Add(arcTap, position);
                 }
                 var data = NoteInstance.Create(parent, 0);
                 data.HighColor = color;
-                Submit(connectionMesh, null, data, "Arc", 3, connection: true,
-                    connectionEnd: new Vector3(position.x - tap.WorldX, 0, position.y), connectionNormal: normal);
+                Submit(connectionMesh, null, data, "Arc", 3, sortGroup: ArcSortGroup.Connection,
+                    connectionEnd: new Vector3(position.x - LanePosition.RenderWorldX(tap.Track, tap.FloatLane), 0, position.y), connectionNormal: normal);
             }
         }
 
@@ -226,7 +228,7 @@ namespace Arcade.Gameplay
             var data = NoteInstance.Create(matrix, mode, selected);
             data.Options.y = alpha;
             data.ClipHeight = new Vector4(from, to, 0, 0);
-            Submit(mesh, texture, data, "Note", note is ArcTap ? 1 : 0, queue, note: note);
+            Submit(mesh, texture, data, "Note", note is ArcTap ? 1 : 0, queue, sortGroup: ArcSortGroup.Flat, note: note);
         }
 
         // A sprite drawn from values; the renderer supplies only its sorting and material settings.
@@ -247,14 +249,17 @@ namespace Arcade.Gameplay
         internal void SubmitHead(ArcArcVisual arc, Matrix4x4 parent, Texture texture)
         {
             if (!arc.EnableHead) return;
-            float width = arc.Arc.IsVoid ? ArcArcRenderer.OffsetVoid : ArcArcRenderer.OffsetNormal;
+            bool trace = arc.Arc.IsVoid;
+            // Match the segment cross section without changing the head width or depth.
+            var scale = trace ? new Vector3(ArcArcRenderer.OffsetVoid, .14f, ArcArcRenderer.OffsetVoid)
+                : new Vector3(ArcArcRenderer.OffsetNormal, ArcArcRenderer.OffsetNormal, ArcArcRenderer.OffsetNormal);
             var local = Matrix4x4.TRS(new Vector3(ArcAlgorithm.ArcXToWorld(arc.Arc.XStart), ArcAlgorithm.ArcYToWorld(arc.Arc.YStart),0),
-                Quaternion.identity, Vector3.one * width);
+                Quaternion.identity, scale);
             var data = NoteInstance.Create(parent * Matrix4x4.Translate(arc.HeadOffset) * local, 2, arc.Selected);
             data.HighColor = arc.HeadHighColor;
             data.LowColor = arc.HeadLowColor;
             data.ClipHeight.z = data.ClipHeight.w = arc.Arc.YStart;
-            data.Options.y = arc.Arc.IsVoid ? 1 : ArcOpacityMultiplier * ArcOpacityMultiplier;
+            data.Options.y = trace ? 1 : ArcOpacityMultiplier * ArcOpacityMultiplier;
             Submit(ArcNoteMeshes.Head, texture, data, "ArcTap", ArcTopOrder(data.Transform.m23), note: arc.Arc);
         }
 
@@ -270,7 +275,8 @@ namespace Arcade.Gameplay
             Submit(mesh, texture, data, layer, order, queue, note: note);
         }
         internal void Submit(Mesh mesh, Texture texture, in NoteInstance data, string layer, int order,
-            int queue = 3000, int submesh = 0, int depthWrite = 0, int depthTest = 4, int? arcSortKey = null, ArcNote note = null, bool connection = false, Vector3 connectionEnd = default, Vector3 connectionNormal = default, bool arcTapShadow = false)
+            int queue = 3000, int submesh = 0, int depthWrite = 0, ArcSortGroup sortGroup = ArcSortGroup.Default,
+            ArcNote note = null, Vector3 connectionEnd = default, Vector3 connectionNormal = default)
         {
             // Shared meshes and sorting layers need one native lookup per frame, not per segment.
             if (!meshBounds.TryGetValue(mesh, out var localBounds))
@@ -285,14 +291,14 @@ namespace Arcade.Gameplay
                 sortingLayers.Add(layer, sortingLayer);
             }
             EnsureSortCapacity(items.Count + 1);
-            frameInputs[items.Count] = new FrameInput { Data = data, LocalBounds = localBounds, Connection = connection, ConnectionEnd = connectionEnd, ConnectionNormal = connectionNormal };
+            frameInputs[items.Count] = new FrameInput { Data = data, LocalBounds = localBounds, Connection = sortGroup == ArcSortGroup.Connection, ConnectionEnd = connectionEnd, ConnectionNormal = connectionNormal };
             sortKeys[items.Count] = new SortKey { Index = items.Count, LayerValue = sortingLayer.value, Order = order, Queue = queue,
-                DistanceOrdered = layer == "Arc" && !arcTapShadow && data.Options.x != 4,
-                ArcGroup = connection ? ArcSortGroup.Connection : arcSortKey.HasValue ? ArcSortGroup.Body : arcTapShadow ? ArcSortGroup.TapShadow : ArcSortGroup.Default,
-                ArcKey = arcSortKey.GetValueOrDefault() };
+                DistanceOrdered = layer == "Arc" && (sortGroup == ArcSortGroup.Default || sortGroup == ArcSortGroup.Connection),
+                ArcGroup = sortGroup };
             items.Add(new Item { Note = note, Mesh = mesh, Texture = texture ? texture : whiteTexture,
                 Layer = sortingLayer.id, LayerValue = sortingLayer.value, Order = order, Queue = queue,
-                Submesh = submesh, DepthWrite = depthWrite, DepthTest = depthTest });
+                Submesh = submesh, DepthWrite = depthWrite, DepthTest = (int)(IsFlatSprite(sortGroup)
+                    ? CompareFunction.Always : CompareFunction.LessEqual) });
         }
         private Material GetMaterial(Item item)
         {

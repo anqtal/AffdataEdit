@@ -48,6 +48,8 @@ namespace Arcade.Gameplay
                 : (mineLight ? mineLight : mineLight = Resources.Load<Sprite>("AffdataEdit/MineTapLight"));
         }
         internal float WidthScale => DefaultSprite ? NoteMeshDefinitions.TapWidth / DefaultSprite.bounds.size.x : 1f;
+        // Baked into NoteLayer in the scene so both resident GPU and CPU paths use the same origin.
+        internal const float RenderHeight = .04f;
 		public Transform NoteLayer;
 		public Material ShaderdMaterial;
 
@@ -198,7 +200,7 @@ namespace Arcade.Gameplay
                 t.Enable = true;
                 RenderingTaps.Add(t);
                 float pos = t.Position / 1000f;
-                Vector3 position = new Vector3(t.WorldX, pos, 0);
+                Vector3 position = new Vector3(LanePosition.RenderWorldX(t.Track, t.FloatLane), pos, 0);
                 float lengthScale = framePosition.length;
                 float noteWidth = t.Width;
                 if (t.IsMine)
@@ -227,7 +229,7 @@ namespace Arcade.Gameplay
             float length = ArcCameraManager.Instance.EditorCamera ? 2f
                 : ArcadeAlphaAppearance.TapLength(pos, timing.CalculateVelocityAtTiming(tap.Timing, tap.TimingGroup)) / DefaultSprite.bounds.size.y;
             tap.Alpha = ArcadeAlphaAppearance.TapAlpha(pos) * tap.GroupAlpha();
-            tap.RenderMatrix = NoteLayer.localToWorldMatrix * Matrix4x4.TRS(new Vector3(tap.WorldX, pos, 0),
+            tap.RenderMatrix = NoteLayer.localToWorldMatrix * Matrix4x4.TRS(new Vector3(LanePosition.RenderWorldX(tap.Track, tap.FloatLane), pos, 0),
                 TapNotePrefab.transform.localRotation, new Vector3(-WidthScale * tap.Width, length, 1));
             return tap.RenderMatrix;
         }

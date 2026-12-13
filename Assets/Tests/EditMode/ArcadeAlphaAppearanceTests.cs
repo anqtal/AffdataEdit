@@ -16,9 +16,9 @@ public class ArcadeAlphaAppearanceTests
         => Assert.That(ArcadeAlphaAppearance.TapAlpha(distance), Is.EqualTo(alpha).Within(.000001f));
 
     [Test]
-    public void TapLengthRetainsSubCentimetrePrecision()
+    public void TapLengthTruncatesToWholeNativeUnits()
     {
-        Assert.That(ArcadeAlphaAppearance.TapLength(1, 165), Is.EqualTo(2.051f).Within(.000001f));
+        Assert.That(ArcadeAlphaAppearance.TapLength(1, 165), Is.EqualTo(2.05f).Within(.000001f));
         Assert.That(ArcadeAlphaAppearance.TapLength(-100, 165), Is.Zero);
     }
 

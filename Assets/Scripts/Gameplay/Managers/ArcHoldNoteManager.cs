@@ -26,6 +26,7 @@ namespace Arcade.Gameplay
 		[HideInInspector]
 		public readonly float[] Lanes = { 10.625f, 6.375f, 2.125f, -2.125f, -6.375f, -10.625f };
 		public GameObject HoldNotePrefab;
+        internal const float RenderHeightInNoteLayer = .06f - ArcTapNoteManager.RenderHeight;
 		public Transform NoteLayer;
 		public Sprite DefaultSprite, HighlightSprite;
 		public Material HoldNoteMatrial;
@@ -99,7 +100,8 @@ namespace Arcade.Gameplay
                 RenderingHolds.Add(t);
 				float pos = t.Position / 1000f;
 				float length = (endPosition - t.Position) / 1000f;
-                Vector3 position = new Vector3(t.WorldX, pos, 0);
+                // Preserve the Hold's .06 height above the track after lifting the shared layer for Tap.
+                Vector3 position = new Vector3(LanePosition.RenderWorldX(t.Track, t.FloatLane), pos, RenderHeightInNoteLayer);
                 float width = widthScale * t.Width;
                 if (float.IsNaN(width) || float.IsInfinity(width)) width = widthScale;
                 Vector3 scale = new Vector3(-width, length / 3.79f, 1);

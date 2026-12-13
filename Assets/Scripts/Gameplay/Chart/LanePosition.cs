@@ -21,6 +21,11 @@ namespace Arcade.Gameplay.Chart
         public static float WorldX(int track, float? lane) => lane.HasValue
             ? 8.5f - 17f * lane.Value : 10.625f - 4.25f * track;
 
+        // The rendered fixed-lane centres use the integer 1/100-world-unit positions.
+        // Decimal lanes and editor/script coordinates retain their continuous mapping.
+        internal static float RenderWorldX(int track, float? lane) => lane.HasValue
+            ? 8.5f - 17f * lane.Value : 10.63f - 4.25f * track;
+
         internal static float FloatLaneFromWorldX(float x) => (8.5f - x) / 17f;
 
         public static string Format(int track, float? lane) => lane.HasValue

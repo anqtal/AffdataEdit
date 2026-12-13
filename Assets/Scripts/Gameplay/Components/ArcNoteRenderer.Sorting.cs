@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using Affdata.Core.Chart;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using UnityEngine;
 
@@ -10,11 +10,12 @@ namespace Arcade.Gameplay
 {
     public sealed partial class ArcNoteRenderer
     {
-        private enum ArcSortGroup : byte { Default, Body, TapShadow, Connection }
+        internal enum ArcSortGroup : byte { Default, Flat, Body, TapShadow, Connection }
+        private static bool IsFlatSprite(ArcSortGroup group) => group == ArcSortGroup.Flat || group == ArcSortGroup.Body;
 
         private struct SortKey
         {
-            public int Index, LayerValue, Order, Queue, ArcKey;
+            public int Index, LayerValue, Order, Queue;
             public ArcSortGroup ArcGroup;
             public bool Culled, DistanceOrdered;
             public float Distance, PrimaryDistance;
@@ -76,7 +77,10 @@ namespace Arcade.Gameplay
             }.Schedule(items.Count, 64);
             preparation.Complete();
             PrepareConnectionFallbacks();
-            new SortVisibleJob { Keys = nativeSortKeys.GetSubArray(0, items.Count) }.Schedule().Complete();
+            // Instance packing starts after sorting. Borrow that storage for the sprite queue.
+            var spriteKeys = packedInstances.Reinterpret<byte>(UnsafeUtility.SizeOf<NoteInstance>())
+                .GetSubArray(0, items.Count * UnsafeUtility.SizeOf<SortKey>()).Reinterpret<SortKey>(1);
+            new SortVisibleJob { Keys = nativeSortKeys.GetSubArray(0, items.Count), Sprites = spriteKeys }.Schedule().Complete();
             NativeArray<SortKey>.Copy(nativeSortKeys, sortKeys, items.Count);
             visibleItemCount = 0;
             while (visibleItemCount < items.Count && !sortKeys[visibleItemCount].Culled) visibleItemCount++;
@@ -88,8 +92,32 @@ namespace Arcade.Gameplay
         [BurstCompile(CompileSynchronously = true)]
         private struct SortVisibleJob : IJob
         {
-            public NativeArray<SortKey> Keys;
-            public void Execute() => Keys.Sort(new SortComparer());
+            public NativeArray<SortKey> Keys, Sprites;
+            public void Execute()
+            {
+                int sprites = 0, other = 0;
+                for (int i = 0; i < Keys.Length; i++)
+                {
+                    var key = Keys[i];
+                    if (key.Culled) continue;
+                    if (IsFlatSprite(key.ArcGroup)) Sprites[sprites++] = key;
+                    else Keys[other++] = key;
+                }
+                int visible = other + sprites;
+                var comparer = new SortComparer();
+                if (other > 1) Keys.GetSubArray(0, other).Sort(comparer);
+                SortFlatSprites(Sprites, sprites);
+                // Both lists are in layer order. Merge backwards so unconsumed keys stay intact.
+                int end = visible;
+                while (sprites > 0 && other > 0)
+                {
+                    if (comparer.Compare(Keys[other - 1], Sprites[sprites - 1]) > 0)
+                        Keys[--end] = Keys[--other];
+                    else Keys[--end] = Sprites[--sprites];
+                }
+                if (sprites > 0) NativeArray<SortKey>.Copy(Sprites, Keys, sprites);
+                if (visible < Keys.Length) Keys[visible] = new SortKey { Culled = true };
+            }
         }
 
         private struct SortComparer : IComparer<SortKey>
@@ -98,22 +126,14 @@ namespace Arcade.Gameplay
             {
                 if (a.Culled != b.Culled) return a.Culled ? 1 : -1;
                 if (a.LayerValue != b.LayerValue) return a.LayerValue < b.LayerValue ? -1 : 1;
-                // Keep Arc faces together and preserve Play's face order.
                 if (a.ArcGroup != b.ArcGroup) return (int)a.ArcGroup - (int)b.ArcGroup;
-                if (a.ArcGroup == ArcSortGroup.Body)
-                {
-                    int faceOrder = ArcRenderOrder.Compare(a.Order, a.ArcKey, b.Order, b.ArcKey);
-                    if (faceOrder != 0) return faceOrder;
-                }
-                else
-                {
-                    int depth = b.PrimaryDistance.CompareTo(a.PrimaryDistance);
-                    if (depth != 0) return depth;
-                    if (a.Order != b.Order) return a.Order < b.Order ? -1 : 1;
-                    if (a.Queue != b.Queue) return a.Queue < b.Queue ? -1 : 1;
-                    depth = b.Distance.CompareTo(a.Distance);
-                    if (depth != 0) return depth;
-                }
+                if (IsFlatSprite(a.ArcGroup)) return a.Order.CompareTo(b.Order);
+                int depth = b.PrimaryDistance.CompareTo(a.PrimaryDistance);
+                if (depth != 0) return depth;
+                if (a.Order != b.Order) return a.Order < b.Order ? -1 : 1;
+                if (a.Queue != b.Queue) return a.Queue < b.Queue ? -1 : 1;
+                depth = b.Distance.CompareTo(a.Distance);
+                if (depth != 0) return depth;
                 return a.Index < b.Index ? -1 : a.Index > b.Index ? 1 : 0;
             }
         }

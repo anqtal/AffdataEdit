@@ -68,9 +68,10 @@ namespace Arcade.Gameplay
                 nativeTapModels = new NativeArray<TapModel>(Math.Max(1, taps.Count), Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
                 for (int i = 0; i < taps.Count; i++)
                 {
-                    taps[i].ResidentIndex = i;
-                    tapModels[i] = new TapModel { Timing = taps[i].Timing, X = taps[i].WorldX,
-                        Selected = taps[i].Selected ? 1 : 0, Width = taps[i].Width };
+                    var tap = taps[i];
+                    tap.ResidentIndex = i;
+                    tapModels[i] = new TapModel { Timing = tap.Timing, X = LanePosition.RenderWorldX(tap.Track, tap.FloatLane),
+                        Selected = tap.Selected ? 1 : 0, Width = tap.Width };
                 }
                 tapModelBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, taps.Count), Marshal.SizeOf<TapModel>());
                 residentSource = taps; tapModelVersion = ArcEvent.RenderIndexVersion;
@@ -97,7 +98,7 @@ namespace Arcade.Gameplay
             int index = tap.ResidentIndex;
             if (index < 0 || index >= owner.tapModels.Length || index >= owner.residentSource.Count
                 || !ReferenceEquals(owner.residentSource[index], tap)) return;
-            owner.tapModels[index] = new TapModel { Timing = tap.Timing, X = tap.WorldX,
+            owner.tapModels[index] = new TapModel { Timing = tap.Timing, X = LanePosition.RenderWorldX(tap.Track, tap.FloatLane),
                 Selected = tap.Selected ? 1 : 0, Width = tap.Width };
             owner.tapDirtyMin = Math.Min(owner.tapDirtyMin, index);
             owner.tapDirtyMax = Math.Max(owner.tapDirtyMax, index);
