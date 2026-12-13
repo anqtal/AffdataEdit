@@ -14,8 +14,8 @@ namespace Arcade.Compose
         private TMP_Dropdown contextItemStyle, contextGroupDropdown, contextStateDropdown;
         private List<ContextMenuGroup> contextGroups;
         private List<ContextMenuState> contextStates;
-        private bool EditingVerticalItems => contextItemStyle.value == 1;
-        private static List<string> ContextMenuStyleNames() => new List<string> { "Legacy（环形）", "NEW（竖排）" };
+        private ContextMenuLayout EditingMenuLayout => (ContextMenuLayout)contextItemStyle.value;
+        private static List<string> ContextMenuStyleNames() => new List<string> { "Legacy（环形）", "NEW（竖排）", "Grid（方格）" };
         private readonly List<Image> contextChecks = new List<Image>();
         private readonly List<Button> contextOrderButtons = new List<Button>();
         private Button contextReset;
@@ -29,15 +29,15 @@ namespace Arcade.Compose
             layout.childForceExpandWidth = true;
             layout.childForceExpandHeight = false;
             contextItemStyle = ContextDropdown("要编辑的项目列表", ContextMenuStyleNames(),
-                ArcadeComposeManager.Instance.ArcadePreference.VerticalContextMenu ? 1 : 0, _ => RebuildContextGroupChoices());
-            contextGroups = AdeMarkingMenuManager.EditableGroups(EditingVerticalItems);
+                ArcadeComposeManager.Instance.ArcadePreference.ContextMenuStyle, _ => RebuildContextGroupChoices());
+            contextGroups = AdeMarkingMenuManager.EditableGroups(EditingMenuLayout);
             contextGroup = contextGroups[0];
             contextGroupDropdown = ContextDropdown("菜单场景", contextGroups.Select(AdeMarkingMenuManager.ContextGroupTitle).ToList(), 0, value =>
             {
                 contextGroup = contextGroups[value];
                 RebuildContextStateChoices();
             });
-            contextStates = AdeMarkingMenuManager.EditableStates(contextGroup, EditingVerticalItems);
+            contextStates = AdeMarkingMenuManager.EditableStates(contextGroup, EditingMenuLayout);
             contextState = contextStates[0];
             contextStateDropdown = ContextDropdown("具体状态 / 子菜单", contextStates.Select(AdeMarkingMenuManager.ContextStateTitle).ToList(), 0, value =>
             {
@@ -52,7 +52,7 @@ namespace Arcade.Compose
             var hint = Rect("Hint", contextEditorRoot, typeof(TextMeshProUGUI));
             var text = hint.GetComponent<TMP_Text>();
             AdeEditorText.Configure(text, AdeEditorText.CaptionSize);
-            text.text = "先选菜单场景，再选具体状态或子菜单。普通选中按实际可用动作分类，网格开/关决定是否可以时间对齐；相同动作集合合并为一类。环形和竖排两种样式的按钮显示与顺序各自独立，恢复默认仅影响当前样式及菜单状态。取消操作始终保留。";
+            text.text = "先选菜单场景，再选具体状态或子菜单。普通选中按实际可用动作分类，网格开/关决定是否可以时间对齐；相同动作集合合并为一类。三个样式的按钮显示与顺序各自独立，恢复默认仅影响当前样式及菜单状态。取消操作始终保留。";
             text.textWrappingMode = TextWrappingModes.Normal;
             text.raycastTarget = false;
             contextItemRows = Rect("Items", contextEditorRoot, typeof(VerticalLayoutGroup));
@@ -63,8 +63,8 @@ namespace Arcade.Compose
             rowsLayout.childForceExpandHeight = false;
             contextReset = MakeButton(contextEditorRoot, "恢复当前菜单默认", () =>
             {
-                var options = AdeMarkingMenuManager.Instance.Customization.For(contextState);
-                options.RestoreDefaults(EditingVerticalItems);
+                var options = AdeMarkingMenuManager.Instance.Customization.For(contextState, EditingMenuLayout);
+                options.RestoreDefaults(EditingMenuLayout);
                 ArcadeComposeManager.Instance.SavePreferences();
                 RebuildContextMenuRows();
             });
@@ -74,7 +74,7 @@ namespace Arcade.Compose
 
         private void RebuildContextGroupChoices()
         {
-            contextGroups = AdeMarkingMenuManager.EditableGroups(EditingVerticalItems);
+            contextGroups = AdeMarkingMenuManager.EditableGroups(EditingMenuLayout);
             if (!contextGroups.Contains(contextGroup)) contextGroup = contextGroups[0];
             contextGroupDropdown.ClearOptions();
             contextGroupDropdown.AddOptions(contextGroups.Select(AdeMarkingMenuManager.ContextGroupTitle).ToList());
@@ -84,7 +84,7 @@ namespace Arcade.Compose
 
         private void RebuildContextStateChoices()
         {
-            contextStates = AdeMarkingMenuManager.EditableStates(contextGroup, EditingVerticalItems);
+            contextStates = AdeMarkingMenuManager.EditableStates(contextGroup, EditingMenuLayout);
             if (!contextStates.Contains(contextState)) contextState = contextStates[0];
             contextStateDropdown.ClearOptions();
             contextStateDropdown.AddOptions(contextStates.Select(AdeMarkingMenuManager.ContextStateTitle).ToList());
@@ -119,9 +119,9 @@ namespace Arcade.Compose
                 Destroy(child.gameObject);
             }
             var manager = AdeMarkingMenuManager.Instance;
-            var options = manager.Customization.For(contextState);
-            var choices = manager.GetMenuChoices(contextState, EditingVerticalItems);
-            var hidden = options.HiddenFor(EditingVerticalItems);
+            var options = manager.Customization.For(contextState, EditingMenuLayout);
+            var choices = manager.GetMenuChoices(contextState, EditingMenuLayout);
+            var hidden = options.HiddenFor(EditingMenuLayout);
             var template = ArcadeComposeManager.Instance.PlaybackSyncToggle.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
             for (int i = 0; i < choices.Count; i++)
             {
@@ -166,13 +166,12 @@ namespace Arcade.Compose
         private void MoveContextItem(int index, int delta)
         {
             var manager = AdeMarkingMenuManager.Instance;
-            var order = manager.GetMenuChoices(contextState, EditingVerticalItems).Select(c => c.Id).ToList();
+            var order = manager.GetMenuChoices(contextState, EditingMenuLayout).Select(c => c.Id).ToList();
             string id = order[index];
             order.RemoveAt(index);
             order.Insert(index + delta, id);
-            var options = manager.Customization.For(contextState);
-            if (EditingVerticalItems) options.VerticalOrder = order;
-            else options.CircularOrder = order;
+            var options = manager.Customization.For(contextState, EditingMenuLayout);
+            options.SetOrder(EditingMenuLayout, order);
             ArcadeComposeManager.Instance.SavePreferences();
             RebuildContextMenuRows();
         }

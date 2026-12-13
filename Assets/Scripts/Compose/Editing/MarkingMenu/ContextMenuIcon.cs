@@ -78,14 +78,47 @@ namespace Arcade.Compose.MarkingMenu
                 case "create-exit":
                     Path(mesh, 11, 3, 4, 3, 4, 21, 11, 21);
                     Path(mesh, 10, 12, 21, 12, 17, 8); Path(mesh, 21, 12, 17, 16); break;
+                case "switch-void":
+                    Path(mesh, 3, 8, 21, 8);
+                    Path(mesh, 3, 16, 7, 16); Path(mesh, 10, 16, 14, 16); Path(mesh, 17, 16, 21, 16);
+                    break;
+                case "switch-color":
+                    // Outline and filled colour swapped by two curved arrows.
+                    Circle(mesh, 7, 7, 4); FilledCircle(mesh, 17, 17, 4);
+                    Path(mesh, 13, 4.5f, 17, 4.5f, 19.5f, 7, 19.5f, 11); Path(mesh, 17.5f, 9, 19.5f, 11, 21.5f, 9);
+                    Path(mesh, 11, 19.5f, 7, 19.5f, 4.5f, 17, 4.5f, 13); Path(mesh, 2.5f, 15, 4.5f, 13, 6.5f, 15);
+                    break;
+                // Time runs upwards, so a near-horizontal start means fast sideways movement.
+                case "curve-s": EasedArc(mesh, Linear, 4, 20, 1.8f); break;
+                case "curve-si": EasedArc(mesh, SineIn, 4, 20, 1.8f); break;
+                case "curve-so": EasedArc(mesh, SineOut, 4, 20, 1.8f); break;
+                case "curve-b": EasedArc(mesh, Bezier, 4, 20, 1.8f); break;
+                case "curve-sisi":
+                case "curve-siso":
+                case "curve-sosi":
+                case "curve-soso":
+                    // Combined types display the two easing directions as separate curves.
+                    EasedArc(mesh, Kind == "curve-sisi" || Kind == "curve-siso" ? SineIn : SineOut, 2, 10, 1.5f);
+                    EasedArc(mesh, Kind == "curve-sisi" || Kind == "curve-sosi" ? SineIn : SineOut, 14, 22, 1.5f);
+                    break;
+                case "more":
+                    FilledCircle(mesh, 5, 12, 2); FilledCircle(mesh, 12, 12, 2); FilledCircle(mesh, 19, 12, 2);
+                    break;
                 case "cancel": Path(mesh, 5, 5, 19, 19); Path(mesh, 19, 5, 5, 19); break;
+                case "action": Box(mesh, 4, 4, 16, 16); Path(mesh, 12, 8, 12, 16); Path(mesh, 8, 12, 16, 12); break;
                 case "check": Path(mesh, 5, 12, 10, 17, 19, 7); break;
                 case "back":
                     Path(mesh, 10, 5, 3, 12, 10, 19); Path(mesh, 3, 12, 21, 12); break;
             }
         }
 
+        private static float SineIn(float t) => Mathf.Sin(t * Mathf.PI / 2);
+        private static float SineOut(float t) => 1 - Mathf.Cos(t * Mathf.PI / 2);
+        private static float Linear(float t) => t;
         private static float Smooth(float t) => t * t * (3 - 2 * t);
+        // Exaggerated ease-in-out so B stays distinct from Si/So at menu size.
+        private static float Bezier(float t) => t * t * t * (t * (6 * t - 15) + 10);
+
         // Arc easing: horizontal position eased by f, time rising linearly from y0 to y1.
         private void Curve(VertexHelper mesh, System.Func<float, float> f, float x0, float x1, float y0, float y1)
         {
@@ -98,6 +131,13 @@ namespace Arcade.Compose.MarkingMenu
                 points[i * 2 + 1] = y0 + (y1 - y0) * t;
             }
             Path(mesh, points);
+        }
+
+        private void EasedArc(VertexHelper mesh, System.Func<float, float> f, float x0, float x1, float radius)
+        {
+            Curve(mesh, f, x0, x1, 20, 4);
+            FilledCircle(mesh, x0, 20, radius);
+            FilledCircle(mesh, x1, 4, radius);
         }
 
         private void Box(VertexHelper mesh, float x, float y, float width, float height)
@@ -136,6 +176,9 @@ namespace Arcade.Compose.MarkingMenu
                 mesh.AddTriangle(a, b + 1, b);
             }
         }
+
+        private void FilledCircle(VertexHelper mesh, float x, float y, float radius)
+            => Disc(mesh, Local(x, y), radius / 24 * rectTransform.rect.width);
 
         private void Polygon(VertexHelper mesh, params float[] points)
         {

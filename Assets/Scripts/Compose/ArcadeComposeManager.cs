@@ -61,6 +61,18 @@ namespace Arcade.Compose
 		public bool KeepContextMenuOpen = true;
 		// New installs start with the Legacy ring menu; saved preferences keep their choice.
 		public bool VerticalContextMenu = false;
+		// Added independently of the legacy setting to preserve existing preference files.
+		public bool GridContextMenu = false;
+		[JsonIgnore] public int ContextMenuStyle => (int)MenuLayout;
+		[JsonIgnore] public ContextMenuLayout MenuLayout
+		{
+			get => GridContextMenu ? ContextMenuLayout.Grid : VerticalContextMenu ? ContextMenuLayout.Vertical : ContextMenuLayout.Circular;
+			set
+			{
+				VerticalContextMenu = value == ContextMenuLayout.Vertical;
+				GridContextMenu = value == ContextMenuLayout.Grid;
+			}
+		}
 		public ContextMenuCustomization ContextMenuItems = new ContextMenuCustomization();
 		public bool Auto;
 		public int GlobalAudioOffset = 0;

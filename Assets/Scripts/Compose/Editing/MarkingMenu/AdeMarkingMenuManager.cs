@@ -31,11 +31,31 @@ namespace Arcade.Compose
 
 		private readonly Stack<MenuPage> shownItems = new Stack<MenuPage>();
 		private readonly List<MarkingMenuItem> parentItems = new List<MarkingMenuItem>();
-		private bool verticalStyle;
+		private ContextMenuLayout menuLayout;
+		private bool verticalStyle => menuLayout == ContextMenuLayout.Vertical;
+		private bool gridStyle => menuLayout == ContextMenuLayout.Grid;
+		private Vector2 gridPointerOrigin;
+		internal bool GridPointerArmed
+		{
+			get
+			{
+				if (!gridStyle) return true;
+				var mouse = Mouse.current;
+				if (mouse == null) return false;
+				// An unchanged opening pixel is a neutral gesture, even if edge
+				// clamping places a tile there. Any actual movement can select it.
+				// Read raw screen coordinates live: there is no UI-unit dead zone
+				// and no cached flag delaying eligibility by another frame.
+				Vector2 point = mouse.position.ReadValue();
+				return point.x != gridPointerOrigin.x || point.y != gridPointerOrigin.y;
+			}
+		}
+		internal bool CanGridPointerSelect(MarkingMenuItem item) => !gridStyle || item && GridPointerArmed;
 		private struct Placement
 		{
 			public Vector2 Position;
 			public float Degree;
+			public float Size;
 		}
 		private sealed class MenuPage
 		{
@@ -46,7 +66,7 @@ namespace Arcade.Compose
 			{
 				Items = items; Origin = origin;
 				Layout = new Placement[items.Length];
-				for (int i = 0; i < items.Length; i++) Layout[i] = new Placement { Position = items[i].Position, Degree = items[i].Degree };
+				for (int i = 0; i < items.Length; i++) Layout[i] = new Placement { Position = items[i].Position, Degree = items[i].Degree, Size = items[i].ItemRectTransform.rect.width };
 			}
 		}
 		private GameObject inputBlocker;
@@ -93,9 +113,12 @@ namespace Arcade.Compose
 			}
 			if (!mouse.rightButton.isPressed)
 			{
-				var target = PointerTarget();
+				// Only the exact opening point is neutral. A one-pixel motion
+				// followed by release may confirm the tile even in the same frame.
+				var target = GridPointerArmed ? PointerTarget() : null;
 				var selected = target ? target.GetComponentInParent<MarkingMenuItem>() : null;
 				if (verticalStyle ? VerticalPageDepth(selected) < 0 : shownItems.Count == 0 || System.Array.IndexOf(shownItems.Peek().Items, selected) < 0) selected = null;
+				if (gridStyle && !CanGridPointerSelect(selected)) selected = null;
 				Exit();
 				if (selected) selected.OnConfirmed.Invoke();
 			}
@@ -104,6 +127,7 @@ namespace Arcade.Compose
 
 		private void LateUpdate()
 		{
+			UpdateGridBackdropRelease();
 			// Retain the raycast shield through the dismissal click, including its release.
 			if (!isOn && inputBlocker && consumedFrame != Time.frameCount
 				&& (Mouse.current == null || !Mouse.current.leftButton.isPressed))
@@ -124,6 +148,7 @@ namespace Arcade.Compose
 		private void OnDestroy()
 		{
 			if (inputBlocker) Destroy(inputBlocker);
+			DestroyGridBackdrop();
 			foreach (var panel in menuPanels) if (panel) Destroy(panel);
 			if (backItem) Destroy(backItem.gameObject);
 			if (Instance == this) Instance = null;
@@ -134,9 +159,9 @@ namespace Arcade.Compose
 			if (isOn) return;
 			var items = GetCurrentMenuItems();
 			if (items.Length == 0) return;
-			verticalStyle = ArcadeComposeManager.Instance.ArcadePreference.VerticalContextMenu;
-			keepOpen = verticalStyle
-				&& ArcadeComposeManager.Instance.ArcadePreference.KeepContextMenuOpen;
+			var preference = ArcadeComposeManager.Instance.ArcadePreference;
+			menuLayout = preference.MenuLayout;
+			keepOpen = verticalStyle && preference.KeepContextMenuOpen;
 			openedChart = ArcGameplayManager.Instance.Chart;
 			CreateInputBlocker();
 			inputBlocker.SetActive(true);
@@ -144,7 +169,13 @@ namespace Arcade.Compose
 			isOn = true;
 			Line.Enable = !verticalStyle;
 			if (!verticalStyle) Line.AddJoint();
+			if (gridStyle) BeginGridBackdrop();
 			ShowAt(InputExtension.scaledMousePosition, items);
+		}
+
+		private void ResetGridPointerGate()
+		{
+			gridPointerOrigin = Mouse.current == null ? Vector2.zero : Mouse.current.position.ReadValue();
 		}
 
 		private static bool PointerOverChart()
@@ -177,6 +208,7 @@ namespace Arcade.Compose
 			parentItems.Clear();
 			if (backItem) backItem.Hide();
 			openedChart = null;
+			ScheduleGridBackdropRelease();
 			foreach (var panel in menuPanels) if (panel) panel.SetActive(false);
 		}
 
@@ -268,7 +300,7 @@ namespace Arcade.Compose
 			}
 			backItem.Position = template.Position;
 			backItem.SetIcon("back");
-			backItem.Show(verticalStyle);
+			backItem.Show(verticalStyle ? ContextMenuLayout.Vertical : ContextMenuLayout.Circular);
 		}
 
 		public void Check()
@@ -278,13 +310,21 @@ namespace Arcade.Compose
 				CheckVertical();
 				return;
 			}
-			if (shownItems.Count == 0) return;
+			if (!GridPointerArmed || shownItems.Count == 0) return;
 			foreach (var item in shownItems.Peek().Items)
 			{
 				if (item.PointerHangOver)
 				{
 					if (item.HasSubMenu && !item.MenuSubmenuEmpty)
 					{
+						// Both marking menus use the same dwell clock. Only verify
+						// the live grid hit when a submenu is ready, rather than
+						// allocating and raycasting on every held-button frame.
+						if (gridStyle)
+						{
+							var target = PointerTarget();
+							if (!target || target.GetComponentInParent<MarkingMenuItem>() != item) continue;
+						}
 						var children = PrepareSubMenu(item, item.SubItems);
 						if (children.Length == 0) return;
 						item.OnHangOver.Invoke();
@@ -373,10 +413,12 @@ namespace Arcade.Compose
 			var page = shownItems.Peek();
 			for (int i = 0; i < page.Items.Length; i++)
 			{
-				page.Items[i].Show(verticalStyle);
+				page.Items[i].Show(menuLayout);
+				if (gridStyle) page.Items[i].SetGridSize(page.Layout[i].Size);
 				page.Items[i].Position = page.Layout[i].Position;
 				page.Items[i].Degree = page.Layout[i].Degree;
 			}
+			if (gridStyle) ResetGridPointerGate();
 			if (!verticalStyle) Line.RemoveLastJoint();
 			if (parentItems.Count > 0) parentItems.RemoveAt(parentItems.Count - 1);
 			if (parentItems.Count > 0) ShowBackItem(parentItems[parentItems.Count - 1]);

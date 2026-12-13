@@ -369,15 +369,20 @@ namespace Arcade.Compose
             toggle.SetIsOnWithoutNotify(compose.ArcadePreference.KeepContextMenuOpen);
             toggle.onValueChanged.AddListener(value =>
             {
-                if (!compose.ArcadePreference.VerticalContextMenu) return;
+                if (compose.ArcadePreference.MenuLayout != ContextMenuLayout.Vertical) return;
                 compose.ArcadePreference.KeepContextMenuOpen = value;
                 compose.SavePreferences();
             });
 
-            var styleRow = AdeUiKit.CloneRow(template, parent, "VerticalContextMenu");
-            styleRow.GetComponentInChildren<TMP_Text>(true).text = "使用全新的右键菜单（竖排）";
-            var styleToggle = styleRow.GetComponentInChildren<Toggle>(true);
-            styleToggle.SetIsOnWithoutNotify(compose.ArcadePreference.VerticalContextMenu);
+            var styleTemplate = compose.ResolutionDropdown.GetComponentInParent<HorizontalLayoutGroup>(true).transform;
+            var styleRow = AdeUiKit.CloneRow(styleTemplate, parent, "VerticalContextMenu");
+            styleRow.GetComponentInChildren<TMP_Text>(true).text = "右键菜单样式";
+            var styleDropdown = styleRow.GetComponentInChildren<TMP_Dropdown>(true);
+            styleDropdown.onValueChanged = new TMP_Dropdown.DropdownEvent();
+            styleDropdown.ClearOptions();
+            styleDropdown.AddOptions(ContextMenuStyleNames());
+            styleDropdown.interactable = true;
+            styleDropdown.SetValueWithoutNotify((int)compose.ArcadePreference.MenuLayout);
             row.transform.SetSiblingIndex(styleRow.transform.GetSiblingIndex());
             var rowState = row.gameObject.AddComponent<CanvasGroup>();
             void UpdateClickSelection(bool enabled)
@@ -386,13 +391,13 @@ namespace Arcade.Compose
                 toggle.SetIsOnWithoutNotify(enabled && compose.ArcadePreference.KeepContextMenuOpen);
                 rowState.alpha = enabled ? 1f : 0.45f;
             }
-            UpdateClickSelection(compose.ArcadePreference.VerticalContextMenu);
-            styleToggle.onValueChanged.AddListener(value =>
+            UpdateClickSelection(compose.ArcadePreference.MenuLayout == ContextMenuLayout.Vertical);
+            styleDropdown.onValueChanged.AddListener(value =>
             {
-                compose.ArcadePreference.VerticalContextMenu = value;
-                UpdateClickSelection(value);
+                compose.ArcadePreference.MenuLayout = (ContextMenuLayout)value;
+                UpdateClickSelection(compose.ArcadePreference.MenuLayout == ContextMenuLayout.Vertical);
                 compose.SavePreferences();
-                if (contextItemStyle) contextItemStyle.value = value ? 1 : 0;
+                if (contextItemStyle) contextItemStyle.value = value;
             });
         }
 

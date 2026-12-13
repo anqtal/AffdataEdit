@@ -138,6 +138,11 @@ namespace Arcade.Compose
 				ShowVerticalPage(position, items, null);
 				return;
 			}
+			if (gridStyle)
+			{
+				ShowGridPage(position, items);
+				return;
+			}
 			int itemCount = items.Length;
 			if (itemCount == 0) return;
             // Every visible action occupies one slot; odd menus have no empty slot.
@@ -148,7 +153,7 @@ namespace Arcade.Compose
             {
                 float degree = from + degreeDelta * i + (itemCount > 4 ? 180 : 0);
                 directions[i] = new Vector2(Mathf.Cos(degree * Mathf.Deg2Rad), Mathf.Sin(degree * Mathf.Deg2Rad));
-                items[i].Show(verticalStyle);
+                items[i].Show(menuLayout);
                 items[i].Degree = degree;
             }
             float radius = GetRingRadius(items, directions);
@@ -168,6 +173,11 @@ namespace Arcade.Compose
 				ShowVerticalPage(position, items, null);
 				return;
 			}
+			if (gridStyle)
+			{
+				ShowGridPage(position, items);
+				return;
+			}
             int itemCount = items.Length;
             if (itemCount == 0) return;
             float degreeDelta = (to - from) / Mathf.Max(1, itemCount - 1);
@@ -176,7 +186,7 @@ namespace Arcade.Compose
             {
                 float degree = from + degreeDelta * i;
                 float length = .85f * MathfExtension.EvaluateEllipse(degree, 180, 100);
-                items[i].Show(verticalStyle);
+                items[i].Show(menuLayout);
                 offsets[i] = new Vector2(length * Mathf.Cos(degree * Mathf.Deg2Rad), length * Mathf.Sin(degree * Mathf.Deg2Rad));
                 items[i].Degree = degree;
             }
@@ -185,10 +195,139 @@ namespace Arcade.Compose
                 items[i].Position = position + fit * offsets[i];
 			shownItems.Push(new MenuPage(items, position));
 		}
+        private void ShowGridPage(Vector2 origin, MarkingMenuItem[] items)
+        {
+            if (items.Length == 0) return;
+            float preferredSize = 96;
+            foreach (var item in items)
+            {
+                item.Show(ContextMenuLayout.Grid);
+                preferredSize = Mathf.Max(preferredSize, item.GridPreferredSize);
+            }
+            var positions = CalculateGridTilePositions(GetMenuBounds(ArcadeComposeManager.Instance),
+                origin, items.Length, preferredSize, out float size);
+            for (int i = 0; i < items.Length; i++)
+            {
+                items[i].SetGridSize(size);
+                items[i].Position = positions[i];
+                items[i].Degree = 0;
+            }
+            shownItems.Push(new MenuPage(items, origin));
+            ResetGridPointerGate();
+        }
+
+        // A compact, odd-sized grid is centred on its empty origin cell. Populate
+        // nearby opposite slots first, then assign menu items in row-major order.
+        private static List<Vector2Int> BalancedGridSlots(int columns, int rows, int count)
+        {
+            var pairs = new List<Vector2Int>();
+            for (int y = 0; y <= rows / 2; y++)
+                for (int x = -columns / 2; x <= columns / 2; x++)
+                    if (y > 0 || x > 0) pairs.Add(new Vector2Int(x, y));
+
+            pairs.Sort((a, b) =>
+            {
+                int distance = a.sqrMagnitude.CompareTo(b.sqrMagnitude);
+                if (distance != 0) return distance;
+                // Prefer left/right when there are only two actions.
+                int direction = a.y.CompareTo(b.y);
+                return direction != 0 ? direction : a.x.CompareTo(b.x);
+            });
+            var slots = new List<Vector2Int>(count);
+            for (int i = 0; i < count / 2; i++)
+            {
+                slots.Add(pairs[i]);
+                slots.Add(-pairs[i]);
+            }
+            if (count % 2 != 0) slots.Add(pairs[count / 2]);
+            slots.Sort((a, b) =>
+            {
+                int row = b.y.CompareTo(a.y);
+                return row != 0 ? row : a.x.CompareTo(b.x);
+            });
+            return slots;
+        }
+
+        internal static Vector2[] CalculateGridTilePositions(Rect bounds, Vector2 origin,
+            int count, float preferredSize, out float size)
+        {
+            size = 0;
+            if (count <= 0) return System.Array.Empty<Vector2>();
+
+            // 3x3 for up to eight choices; then 5x3, 5x5, 7x5, etc.
+            int preferredColumns = 3, preferredRows = 3;
+            while (preferredColumns * preferredRows - 1 < count)
+            {
+                if (preferredColumns <= preferredRows) preferredColumns += 2;
+                else preferredRows += 2;
+            }
+
+            float gap = Mathf.Max(0, Mathf.Min(8, Mathf.Min(bounds.width, bounds.height) / (2 * (count + 1))));
+            int minX = 0, maxX = 0, minY = 0, maxY = 0;
+            int bestColumns = 0, bestRows = 0;
+            float bestSize = -1;
+            List<Vector2Int> bestSlots = null;
+
+            void Consider(int columns, int rows)
+            {
+                var slots = BalancedGridSlots(columns, rows, count);
+                // Include the unoccupied centre cell in the extent.
+                int x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+                foreach (var slot in slots)
+                {
+                    x0 = Mathf.Min(x0, slot.x); x1 = Mathf.Max(x1, slot.x);
+                    y0 = Mathf.Min(y0, slot.y); y1 = Mathf.Max(y1, slot.y);
+                }
+                int usedColumns = x1 - x0 + 1, usedRows = y1 - y0 + 1;
+                float fit = Mathf.Max(0, Mathf.Min(preferredSize,
+                    (bounds.width - gap * (usedColumns - 1)) / usedColumns,
+                    (bounds.height - gap * (usedRows - 1)) / usedRows));
+                int cost = Mathf.Abs(columns - preferredColumns) + Mathf.Abs(rows - preferredRows);
+                int bestCost = Mathf.Abs(bestColumns - preferredColumns) + Mathf.Abs(bestRows - preferredRows);
+                if (fit < bestSize || (Mathf.Approximately(fit, bestSize) && cost >= bestCost)) return;
+                bestSize = fit;
+                bestColumns = columns;
+                bestRows = rows;
+                bestSlots = slots;
+                minX = x0; maxX = x1; minY = y0; maxY = y1;
+            }
+
+            Consider(preferredColumns, preferredRows);
+            // Preserve the installed layout: adjust aspect ratio only if the
+            // entire chart area is too small, never based on the click location.
+            if (bestSize < preferredSize)
+            {
+                for (int columns = 1; columns <= count + 2; columns += 2)
+                {
+                    int rows = Mathf.CeilToInt((float)(count + 1) / columns);
+                    if (rows % 2 == 0) rows++;
+                    Consider(columns, rows);
+                }
+            }
+
+            size = bestSize;
+            float pitch = size + gap;
+            float half = size / 2;
+            // The shape and size are fixed for the available area and item
+            // count. Translate the entire grid when a HUD edge would clip it.
+            float centreXMin = bounds.xMin - minX * pitch + half;
+            float centreXMax = bounds.xMax - maxX * pitch - half;
+            float centreYMin = bounds.yMin - minY * pitch + half;
+            float centreYMax = bounds.yMax - maxY * pitch - half;
+            var centre = new Vector2(
+                Mathf.Clamp(origin.x, centreXMin, Mathf.Max(centreXMin, centreXMax)),
+                Mathf.Clamp(origin.y, centreYMin, Mathf.Max(centreYMin, centreYMax)));
+
+            var positions = new Vector2[count];
+            for (int i = 0; i < count; i++)
+                positions[i] = centre + (Vector2)bestSlots[i] * pitch;
+            return positions;
+        }
+
 		private void ShowVerticalPage(Vector2 origin, MarkingMenuItem[] items, MarkingMenuItem parent)
 		{
 			int depth = shownItems.Count;
-			foreach (var item in items) item.Show(true, depth);
+			foreach (var item in items) item.Show(ContextMenuLayout.Vertical, depth);
 			LayoutVerticalMenu(depth, origin, items, parent);
 			shownItems.Push(new MenuPage(items, origin));
 		}

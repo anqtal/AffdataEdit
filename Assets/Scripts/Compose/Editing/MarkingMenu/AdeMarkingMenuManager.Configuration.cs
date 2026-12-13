@@ -6,6 +6,8 @@ using Arcade.Compose.Operation;
 
 namespace Arcade.Compose
 {
+    public enum ContextMenuLayout { Circular = 0, Vertical = 1, Grid = 2 }
+
     public enum ContextMenuState
     {
         // Preserve the original numeric values for preference migration.
@@ -29,12 +31,25 @@ namespace Arcade.Compose
         public List<string> Hidden = new List<string>();
         public List<string> CircularOrder = new List<string>();
         public List<string> VerticalOrder = new List<string>();
+        // Missing or empty means the independent factory grid order. Existing
+        // nonempty preferences are never reseeded from the radial menu.
+        public List<string> GridOrder;
         // The vertical menu now exposes split actions independently. Keep its prior
         // visibility exactly when migrating the formerly shared hide flags.
         public List<string> VerticalHidden;
-        public List<string> HiddenFor(bool vertical)
+        // A missing value is a legacy preference that shared the ring's visibility.
+        // Snapshot it once before any style's settings can be edited.
+        public List<string> GridHidden;
+
+        public void EnsureGridOrder()
         {
-            if (!vertical) return Hidden ?? (Hidden = new List<string>());
+            if (GridOrder == null) GridOrder = new List<string>();
+        }
+
+        public List<string> HiddenFor(ContextMenuLayout layout)
+        {
+            if (layout == ContextMenuLayout.Grid) return GridHidden ?? (GridHidden = new List<string>(Hidden ?? new List<string>()));
+            if (layout != ContextMenuLayout.Vertical) return Hidden ?? (Hidden = new List<string>());
             if (VerticalHidden == null)
             {
                 VerticalHidden = new List<string>(Hidden ?? new List<string>());
@@ -46,20 +61,26 @@ namespace Arcade.Compose
             return VerticalHidden;
         }
 
-        public void RestoreDefaults(bool vertical)
+        public List<string> OrderFor(ContextMenuLayout layout) => layout == ContextMenuLayout.Grid ? GridOrder
+            : layout == ContextMenuLayout.Vertical ? VerticalOrder : CircularOrder;
+
+        public void SetOrder(ContextMenuLayout layout, List<string> order)
+        {
+            if (layout == ContextMenuLayout.Grid) GridOrder = order;
+            else if (layout == ContextMenuLayout.Vertical) VerticalOrder = order;
+            else CircularOrder = order;
+        }
+
+        public void RestoreDefaults(ContextMenuLayout layout)
         {
             // Materialize legacy visibility before replacing any old shared list.
-            HiddenFor(true);
-            if (vertical)
-            {
-                VerticalOrder = new List<string>();
-                VerticalHidden = new List<string>();
-            }
-            else
-            {
-                CircularOrder = new List<string>();
-                Hidden = new List<string>();
-            }
+            HiddenFor(ContextMenuLayout.Grid);
+            HiddenFor(ContextMenuLayout.Vertical);
+            SetOrder(layout, new List<string>());
+            // Factory visibility shows every action. Replace only this style's list.
+            if (layout == ContextMenuLayout.Grid) GridHidden = new List<string>();
+            else if (layout == ContextMenuLayout.Vertical) VerticalHidden = new List<string>();
+            else Hidden = new List<string>();
         }
     }
 
@@ -68,7 +89,7 @@ namespace Arcade.Compose
     {
         public List<ContextMenuStateOptions> States = new List<ContextMenuStateOptions>();
 
-        public ContextMenuStateOptions For(ContextMenuState state)
+        public ContextMenuStateOptions For(ContextMenuState state, ContextMenuLayout layout = ContextMenuLayout.Circular)
         {
             if (States == null) States = new List<ContextMenuStateOptions>();
             var options = States.FirstOrDefault(s => s != null && s.State == state);
@@ -77,15 +98,17 @@ namespace Arcade.Compose
                 var templateState = AdeMarkingMenuManager.LegacyContextState(state);
                 var template = States.FirstOrDefault(s => s != null && s.State == templateState);
                 List<string> Copy(List<string> value) => value == null ? null : new List<string>(value);
-                options = template == null ? new ContextMenuStateOptions { State = state }
+                options = template == null ? new ContextMenuStateOptions { State = state, GridHidden = new List<string>() }
                     : new ContextMenuStateOptions
                     {
-                        State = state, Hidden = Copy(template.Hidden), VerticalHidden = Copy(template.VerticalHidden),
-                        CircularOrder = Copy(template.CircularOrder), VerticalOrder = Copy(template.VerticalOrder)
+                        State = state, Hidden = Copy(template.Hidden), VerticalHidden = Copy(template.VerticalHidden), GridHidden = Copy(template.GridHidden),
+                        CircularOrder = Copy(template.CircularOrder), VerticalOrder = Copy(template.VerticalOrder), GridOrder = Copy(template.GridOrder)
                     };
                 States.Add(options);
             }
-            options.HiddenFor(true);
+            if (layout == ContextMenuLayout.Grid) options.EnsureGridOrder();
+            options.HiddenFor(ContextMenuLayout.Grid);
+            options.HiddenFor(ContextMenuLayout.Vertical);
             return options;
         }
 
@@ -128,6 +151,36 @@ namespace Arcade.Compose
             "grid", "create-toggle", "mirror-y", "horizontal-cut", "convert-slide",
             "mirror-x", "cut", "copy", "snap-time", "delete"
         };
+
+        // Factory grid layout captured from the configured, effective grid pages.
+        // Preserve each page independently: neither factory reset nor first use
+        // should copy the radial menu or infer changes for an unrelated state.
+        private static readonly Dictionary<ContextMenuState, string[]> GridFactoryOrders = new Dictionary<ContextMenuState, string[]>
+        {
+            [ContextMenuState.Normal] = new[] { "create-toggle", "grid" },
+            [ContextMenuState.Create] = new[] { "grid", "create-single-arctap", "create-arctap", "create-none", "create-exit", "create-tap", "create-hold", "create-arc" },
+            [ContextMenuState.NormalTap] = new[] { "grid", "create-toggle", "mirror-x", "cut", "copy", "delete" },
+            [ContextMenuState.NormalTapSnap] = new[] { "grid", "create-toggle", "mirror-x", "cut", "copy", "delete", "snap-time" },
+            [ContextMenuState.NormalHold] = new[] { "grid", "convert-slide", "mirror-x", "create-toggle", "delete", "copy", "cut" },
+            [ContextMenuState.NormalHoldSnap] = new[] { "grid", "convert-slide", "mirror-x", "create-toggle", "cut", "copy", "delete", "snap-time" },
+            [ContextMenuState.NormalSlide] = new[] { "grid", "mirror-y", "mirror-x", "create-toggle", "delete", "copy", "cut" },
+            [ContextMenuState.NormalSlideSnap] = new[] { "grid", "create-toggle", "mirror-y", "mirror-x", "cut", "copy", "delete", "snap-time" },
+            [ContextMenuState.NormalArc] = new[] { "grid", "create-toggle", "mirror-y", "convert-slide", "mirror-x", "cut", "copy", "delete" },
+            [ContextMenuState.NormalArcSnap] = new[] { "grid", "mirror-y", "mirror-x", "create-toggle", "cut", "convert-slide", "copy", "delete", "snap-time" },
+            [ContextMenuState.NormalTrace] = new[] { "grid", "mirror-y", "horizontal-cut", "create-toggle", "mirror-x", "convert-slide", "cut", "copy", "delete" },
+            [ContextMenuState.NormalTraceSnap] = new[] { "grid", "mirror-y", "mirror-x", "convert-slide", "create-toggle", "cut", "horizontal-cut", "copy", "delete", "snap-time" },
+            [ContextMenuState.CreateSelectedBasic] = new[] { "grid", "create-single-arctap", "create-arctap", "create-none", "create-exit", "delete", "create-tap", "create-hold", "create-arc" },
+            [ContextMenuState.CreateSelectedConvert] = new[] { "grid", "create-single-arctap", "create-arctap", "convert-slide", "create-none", "create-exit", "delete", "create-tap", "create-hold", "create-arc" },
+            [ContextMenuState.Operation] = new[] { "grid", "cancel-operation" },
+            [ContextMenuState.ArcOptions] = new[] { "submenu-ArcIsVoid", "submenu-S", "submenu-ArcColor", "submenu-SISI", "submenu-SISO", "submenu-SOSI", "submenu-SOSO", "submenu-SI", "submenu-B", "submenu-SO" }
+        };
+
+        private static string[] GridFactoryOrder(ContextMenuState state)
+        {
+            if (state == ContextMenuState.NormalSelected) state = ContextMenuState.NormalTraceSnap;
+            else if (state == ContextMenuState.CreateSelected) state = ContextMenuState.CreateSelectedConvert;
+            return GridFactoryOrders.TryGetValue(state, out var order) ? order : Array.Empty<string>();
+        }
 
         private static readonly string[] NormalSelectedExtraIds = { "mirror-y", "horizontal-cut", "convert-slide" };
 
@@ -190,17 +243,17 @@ namespace Arcade.Compose
 
         internal static ContextMenuState LegacyContextState(ContextMenuState state) => Describe(state)?.Legacy ?? state;
 
-        public static List<ContextMenuState> EditableStates(bool vertical) => StateCatalog
-            .Where(d => d.Editable && (!d.VerticalOnly || vertical))
+        public static List<ContextMenuState> EditableStates(ContextMenuLayout layout) => StateCatalog
+            .Where(d => d.Editable && (!d.VerticalOnly || layout == ContextMenuLayout.Vertical))
             .Select(d => d.State).ToList();
 
         public static ContextMenuGroup ContextGroupFor(ContextMenuState state)
             => Describe(state)?.Group ?? ContextMenuGroup.NormalSelectedNoGrid;
 
-        public static List<ContextMenuGroup> EditableGroups(bool vertical) => EditableStates(vertical)
+        public static List<ContextMenuGroup> EditableGroups(ContextMenuLayout layout) => EditableStates(layout)
             .Select(ContextGroupFor).Distinct().OrderBy(group => (int)group).ToList();
 
-        public static List<ContextMenuState> EditableStates(ContextMenuGroup group, bool vertical) => EditableStates(vertical)
+        public static List<ContextMenuState> EditableStates(ContextMenuGroup group, ContextMenuLayout layout) => EditableStates(layout)
             .Where(state => ContextGroupFor(state) == group).ToList();
 
         public static string ContextGroupTitle(ContextMenuGroup group)
@@ -259,9 +312,11 @@ namespace Arcade.Compose
 
         // Catalog all possible entries for this state, including entries currently unavailable
         // for the selected note type. Runtime availability still comes from the providers.
-        public List<MenuChoice> GetMenuChoices(ContextMenuState state, bool vertical)
+        public List<MenuChoice> GetMenuChoices(ContextMenuState state, ContextMenuLayout layout)
         {
-            if (ContextGroupFor(state) == ContextMenuGroup.ArcSubMenus) return GetSubMenuChoices(state, vertical);
+            bool vertical = layout == ContextMenuLayout.Vertical;
+            bool grid = layout == ContextMenuLayout.Grid;
+            if (ContextGroupFor(state) == ContextMenuGroup.ArcSubMenus) return GetSubMenuChoices(state, layout);
             var choices = new List<MenuChoice>();
             var create = AdeClickToCreate.Instance;
             var legacy = LegacyContextState(state);
@@ -344,10 +399,12 @@ namespace Arcade.Compose
             }
             foreach (var choice in choices)
                 if (choice.Item) choice.Item.SetIcon(choice.Required ? "cancel" : choice.Id);
-            var options = Customization.For(state);
-            var order = vertical ? options.VerticalOrder : options.CircularOrder;
+            var options = Customization.For(state, layout);
+            var order = options.OrderFor(layout);
             if (order == null || order.Count == 0)
-                order = new List<string>(legacy == ContextMenuState.NormalSelected ? NormalSelectedDefaultOrder
+                order = new List<string>(grid
+                    ? GridFactoryOrder(state)
+                    : legacy == ContextMenuState.NormalSelected ? NormalSelectedDefaultOrder
                     : !vertical && legacy == ContextMenuState.CreateSelected ? CreateSelectedDefaultOrder
                     : state == ContextMenuState.Operation ? new[] { "cancel-operation", "grid" }
                     : vertical ? VerticalDefaultOrder : CircularDefaultOrder);
@@ -393,7 +450,7 @@ namespace Arcade.Compose
                     // Old menus filtered the hidden parent entries before packing
                     // rows. Reconstruct that visible order first; otherwise hiding
                     // Arc, for example, unexpectedly moves Tap/Hold on upgrade.
-                    var hidden = options.HiddenFor(true);
+                    var hidden = options.HiddenFor(ContextMenuLayout.Vertical);
                     var visible = Expand(choices.Where(c => !hidden.Contains(c.Id)))
                         .Where(c => !hidden.Contains(c.Id)).ToList();
                     var legacyVisibleIds = new HashSet<string>(visible.Select(c => c.Id));
@@ -403,7 +460,7 @@ namespace Arcade.Compose
                     choices = expanded;
                     // Expand once; subsequent visibility changes must not regroup
                     // or overwrite the now independently configurable positions.
-                    options.VerticalOrder = choices.Select(c => c.Id).ToList();
+                    options.SetOrder(ContextMenuLayout.Vertical, choices.Select(c => c.Id).ToList());
                 }
             }
             return choices;
@@ -415,8 +472,9 @@ namespace Arcade.Compose
             return choices.OrderBy(c => { int n = order.IndexOf(c.Id); return n < 0 ? int.MaxValue : n; }).ToList();
         }
 
-        private List<MenuChoice> GetSubMenuChoices(ContextMenuState state, bool vertical)
+        private List<MenuChoice> GetSubMenuChoices(ContextMenuState state, ContextMenuLayout layout)
         {
+            bool vertical = layout == ContextMenuLayout.Vertical;
             var create = AdeClickToCreate.Instance;
             var arc = create.ClickToCreateItems[3];
             MarkingMenuItem[] items;
@@ -441,8 +499,10 @@ namespace Arcade.Compose
                     title = item.name == "ContextMenuSiOptions" ? "Si · 更多类型" : item.name == "ContextMenuSoOptions" ? "So · 更多类型" : "更多颜色";
                 choices.Add(new MenuChoice("submenu-" + item.name, title, item));
             }
-            var options = Customization.For(state);
-            var order = vertical ? options.VerticalOrder : options.CircularOrder;
+            var options = Customization.For(state, layout);
+            var order = options.OrderFor(layout);
+            if (layout == ContextMenuLayout.Grid && (order == null || order.Count == 0))
+                order = new List<string>(GridFactoryOrder(state));
             return SortChoices(choices, order);
         }
 
@@ -455,24 +515,25 @@ namespace Arcade.Compose
                 : (ContextMenuState?)null;
         }
 
-        private MarkingMenuItem[] EffectiveSubMenu(MarkingMenuItem parent, MarkingMenuItem[] items, bool vertical)
+        private MarkingMenuItem[] EffectiveSubMenu(MarkingMenuItem parent, MarkingMenuItem[] items, ContextMenuLayout layout)
         {
             if (items == null || items.Length == 0) return Array.Empty<MarkingMenuItem>();
-            if (!vertical) items = ArrangeRingItems(items);
+            if (layout != ContextMenuLayout.Vertical) items = ArrangeRingItems(items);
             var state = SubMenuState(parent);
-            if (state.HasValue) items = ApplyChoices(items, state.Value, vertical);
-            return PruneEmptySubMenuLinks(items, vertical);
+            if (state.HasValue) items = ApplyChoices(items, state.Value, layout);
+            return PruneEmptySubMenuLinks(items, layout);
         }
 
         private MarkingMenuItem[] PrepareSubMenu(MarkingMenuItem parent, MarkingMenuItem[] items)
         {
-            items = EffectiveSubMenu(parent, items, verticalStyle);
+            items = EffectiveSubMenu(parent, items, menuLayout);
             if (verticalStyle) ConfigureVerticalRows(items);
             return items;
         }
 
-        private MarkingMenuItem[] PruneEmptySubMenuLinks(MarkingMenuItem[] items, bool vertical)
+        private MarkingMenuItem[] PruneEmptySubMenuLinks(MarkingMenuItem[] items, ContextMenuLayout layout)
         {
+            bool vertical = layout == ContextMenuLayout.Vertical;
             var result = new List<MarkingMenuItem>(items.Length);
             foreach (var item in items)
             {
@@ -485,10 +546,10 @@ namespace Arcade.Compose
                     : item.HasSubMenu ? item.SubItems : null;
                 if (children != null && children.Length > 0)
                 {
-                    item.MenuSubmenuEmpty = EffectiveSubMenu(item, children, vertical).Length == 0;
+                    item.MenuSubmenuEmpty = EffectiveSubMenu(item, children, layout).Length == 0;
                     // The four vertical split buttons are navigation only. Don't
                     // leave a dead chevron or accidentally confirm its parent action.
-                    // Radial Arc remains a usable direct creation action.
+                    // Radial/grid Arc remains a usable direct creation action.
                     if (vertical && item.MenuSubmenuEmpty && (item == arcMoreItem
                         || item.name == "ContextMenuSiOptions" || item.name == "ContextMenuSoOptions"
                         || item.name == "ContextMenuArcColors")) continue;
@@ -498,11 +559,11 @@ namespace Arcade.Compose
             return result.ToArray();
         }
 
-        private MarkingMenuItem[] ApplyChoices(IEnumerable<MarkingMenuItem> available, ContextMenuState state, bool vertical)
+        private MarkingMenuItem[] ApplyChoices(IEnumerable<MarkingMenuItem> available, ContextMenuState state, ContextMenuLayout layout)
         {
             var items = available.Where(item => item).ToArray();
-            var choices = GetMenuChoices(state, vertical);
-            var hidden = Customization.For(state).HiddenFor(vertical);
+            var choices = GetMenuChoices(state, layout);
+            var hidden = Customization.For(state, layout).HiddenFor(layout);
             var result = choices.Where(c => items.Contains(c.Item) && (c.Required || !hidden.Contains(c.Id))).Select(c => c.Item).ToList();
             result.AddRange(items.Where(item => !choices.Any(c => c.Item == item)));
             return result.ToArray();
@@ -534,10 +595,10 @@ namespace Arcade.Compose
         {
             var available = CollectAvailableItems();
             var state = ResolveAvailableState(available);
-            bool vertical = ArcadeComposeManager.Instance.ArcadePreference.VerticalContextMenu;
-            var arranged = vertical ? ArrangeVerticalItems(available.ToArray()) : ArrangeRingItems(available.ToArray());
-            var result = PruneEmptySubMenuLinks(ApplyChoices(arranged, state, vertical), vertical);
-            if (vertical) ConfigureVerticalRows(result);
+            var layout = ArcadeComposeManager.Instance.ArcadePreference.MenuLayout;
+            var arranged = layout == ContextMenuLayout.Vertical ? ArrangeVerticalItems(available.ToArray()) : ArrangeRingItems(available.ToArray());
+            var result = PruneEmptySubMenuLinks(ApplyChoices(arranged, state, layout), layout);
+            if (layout == ContextMenuLayout.Vertical) ConfigureVerticalRows(result);
             return result;
         }
     }
