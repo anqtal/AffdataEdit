@@ -12,8 +12,8 @@ using UnityEngine.SceneManagement;
 
 public class AdeContextMenuStateTests
 {
-    private static ContextMenuLayout Layout(bool vertical)
-        => vertical ? ContextMenuLayout.Vertical : ContextMenuLayout.Circular;
+    private static ContextMenuLayout Layout(bool vertical, bool grid = false)
+        => grid ? ContextMenuLayout.Grid : vertical ? ContextMenuLayout.Vertical : ContextMenuLayout.Circular;
 
     [Test]
     public void EveryDistinctActionCapabilityHasOnlyOneEditableState()
@@ -81,6 +81,8 @@ public class AdeContextMenuStateTests
             var actual = (ContextMenuState)resolve.Invoke(null, new object[] { create, selected, flip, convert, trace, snap });
             Assert.AreEqual(expected, actual);
         }
+        CollectionAssert.AreEqual(AdeMarkingMenuManager.EditableStates(ContextMenuLayout.Circular),
+            AdeMarkingMenuManager.EditableStates(ContextMenuLayout.Grid));
         CollectionAssert.AreEqual(AdeMarkingMenuManager.EditableStates(ContextMenuLayout.Circular).Concat(new[]
         {
             ContextMenuState.ArcSiOptions, ContextMenuState.ArcSoOptions, ContextMenuState.ArcColorOptions
@@ -96,7 +98,8 @@ public class AdeContextMenuStateTests
             State = ContextMenuState.CreateSelected,
             Hidden = new List<string> { "create-arc", "create-arctap" },
             CircularOrder = new List<string> { "create-arctap", "delete" },
-            VerticalOrder = new List<string> { "delete", "create-arctap" }
+            VerticalOrder = new List<string> { "delete", "create-arctap" },
+            GridOrder = new List<string> { "delete", "create-arctap", "grid" }
         };
         custom.States.Add(original);
         var basic = custom.For(ContextMenuState.CreateSelectedBasic);
@@ -104,17 +107,21 @@ public class AdeContextMenuStateTests
         CollectionAssert.AreEqual(original.CircularOrder, basic.CircularOrder);
         CollectionAssert.AreEqual(original.VerticalOrder, convert.VerticalOrder);
         CollectionAssert.AreEqual(original.Hidden, basic.Hidden);
+        CollectionAssert.AreEqual(original.Hidden, basic.HiddenFor(ContextMenuLayout.Grid));
+        CollectionAssert.AreEqual(original.Hidden, convert.HiddenFor(ContextMenuLayout.Grid));
         CollectionAssert.Contains(basic.HiddenFor(ContextMenuLayout.Vertical), "create-arc-options");
         CollectionAssert.Contains(basic.HiddenFor(ContextMenuLayout.Vertical), "create-single-arctap");
-        basic.Hidden.Remove("create-arc");
-        basic.CircularOrder.Reverse();
-        basic.VerticalOrder.Clear();
-        basic.HiddenFor(ContextMenuLayout.Vertical).Clear();
-        CollectionAssert.Contains(convert.HiddenFor(ContextMenuLayout.Vertical), "create-arc");
-        CollectionAssert.AreEqual(original.CircularOrder, convert.CircularOrder);
-        CollectionAssert.AreEqual(original.VerticalOrder, convert.VerticalOrder);
+        CollectionAssert.AreEqual(original.GridOrder, basic.GridOrder);
+        CollectionAssert.AreEqual(original.GridOrder, convert.GridOrder);
+        custom.For(ContextMenuState.CreateSelectedBasic, ContextMenuLayout.Grid);
+        custom.For(ContextMenuState.CreateSelectedConvert, ContextMenuLayout.Grid);
+        basic.Hidden.Remove("create-arc"); basic.GridOrder.Reverse(); basic.HiddenFor(ContextMenuLayout.Vertical).Clear();
+        CollectionAssert.Contains(basic.HiddenFor(ContextMenuLayout.Grid), "create-arc");
+        basic.HiddenFor(ContextMenuLayout.Grid).Add("grid");
+        CollectionAssert.DoesNotContain(convert.HiddenFor(ContextMenuLayout.Grid), "grid");
         CollectionAssert.Contains(convert.Hidden, "create-arc");
         CollectionAssert.Contains(original.Hidden, "create-arc");
+        CollectionAssert.AreEqual(original.GridOrder, convert.GridOrder);
         CollectionAssert.AreEqual(new[] { "create-arctap", "delete" }, original.CircularOrder);
         Assert.AreEqual(1, convert.HiddenFor(ContextMenuLayout.Vertical).Count(x => x == "create-arc-options"));
     }
@@ -122,37 +129,82 @@ public class AdeContextMenuStateTests
     [Test]
     public void LegacyVisibilityMigratesOnceAndDefaultsResetOnlyTheSelectedStyle()
     {
-        const string legacy = "{\"States\":[{\"State\":0,\"Hidden\":[\"create-arc\",\"create-arctap\",\"create-single-arctap\"],\"CircularOrder\":[\"grid\"],\"VerticalOrder\":[\"create-exit\"]}]}";
+        const string legacy = "{\"States\":[{\"State\":0,\"Hidden\":[\"create-arc\",\"create-arctap\",\"create-single-arctap\"],\"CircularOrder\":[\"grid\"],\"VerticalOrder\":[\"create-exit\"],\"GridOrder\":[\"create-none\"]}]}";
         var custom = Newtonsoft.Json.JsonConvert.DeserializeObject<ContextMenuCustomization>(legacy);
         var options = custom.For(ContextMenuState.Create);
         var ring = options.HiddenFor(ContextMenuLayout.Circular);
         var vertical = options.HiddenFor(ContextMenuLayout.Vertical);
+        var grid = options.HiddenFor(ContextMenuLayout.Grid);
+        CollectionAssert.AreEqual(ring, grid);
         CollectionAssert.Contains(vertical, "create-arc-options");
-        Assert.AreEqual(1, vertical.Count(id => id == "create-single-arctap"));
-        Assert.AreNotSame(ring, vertical);
+        Assert.AreNotSame(ring, grid);
+        Assert.AreNotSame(vertical, grid);
         ring.Remove("create-arc");
+        grid.Add("grid");
         vertical.Add("create-hold");
-        CollectionAssert.Contains(vertical, "create-arc");
-        CollectionAssert.DoesNotContain(ring, "create-hold");
+        CollectionAssert.Contains(grid, "create-arc");
+        CollectionAssert.DoesNotContain(ring, "grid");
+        CollectionAssert.DoesNotContain(grid, "create-hold");
+        CollectionAssert.DoesNotContain(vertical, "grid");
+
+        // The captured grid defaults are fully visible; neither the old ring nor
+        // vertical settings should be reset when resetting the grid page.
+        options.RestoreDefaults(ContextMenuLayout.Grid);
+        Assert.IsEmpty(options.GridHidden);
+        Assert.IsEmpty(options.GridOrder);
+        CollectionAssert.AreEqual(new[] { "grid" }, options.CircularOrder);
+        CollectionAssert.AreEqual(new[] { "create-exit" }, options.VerticalOrder);
+        CollectionAssert.AreEqual(new[] { "create-arctap", "create-single-arctap" }, options.Hidden);
+        CollectionAssert.Contains(options.VerticalHidden, "create-hold");
+        options.GridHidden.Add("create-none");
         options.RestoreDefaults(ContextMenuLayout.Circular);
         Assert.IsEmpty(options.Hidden);
         Assert.IsEmpty(options.CircularOrder);
+        CollectionAssert.AreEqual(new[] { "create-none" }, options.GridHidden);
         CollectionAssert.Contains(options.VerticalHidden, "create-hold");
-        CollectionAssert.AreEqual(new[] { "create-exit" }, options.VerticalOrder);
-        options.CircularOrder.Add("create-tap");
-        options.Hidden.Add("create-none");
         options.RestoreDefaults(ContextMenuLayout.Vertical);
         Assert.IsEmpty(options.VerticalHidden);
         Assert.IsEmpty(options.VerticalOrder);
-        CollectionAssert.AreEqual(new[] { "create-tap" }, options.CircularOrder);
+        CollectionAssert.AreEqual(new[] { "create-none" }, options.GridHidden);
 
         var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<ContextMenuCustomization>(Newtonsoft.Json.JsonConvert.SerializeObject(custom));
         var persisted = restored.For(ContextMenuState.Create);
-        CollectionAssert.AreEqual(new[] { "create-none" }, persisted.HiddenFor(ContextMenuLayout.Circular));
+        CollectionAssert.AreEqual(new[] { "create-none" }, persisted.HiddenFor(ContextMenuLayout.Grid));
+        Assert.IsEmpty(persisted.HiddenFor(ContextMenuLayout.Circular));
         Assert.IsEmpty(persisted.HiddenFor(ContextMenuLayout.Vertical));
         var fresh = restored.For(ContextMenuState.Operation);
+        Assert.IsEmpty(fresh.HiddenFor(ContextMenuLayout.Grid));
         Assert.IsEmpty(fresh.HiddenFor(ContextMenuLayout.Circular));
         Assert.IsEmpty(fresh.HiddenFor(ContextMenuLayout.Vertical));
+    }
+
+    [Test]
+    public void GridOrderUsesIndependentDefaultAndKeepsExistingCustomizations()
+    {
+        var custom = new ContextMenuCustomization();
+        var normal = custom.For(ContextMenuState.Normal);
+        var selected = custom.For(ContextMenuState.NormalHold);
+        // Reading/editing ring/vertical pages never seeds the grid from ring.
+        Assert.IsNull(normal.GridOrder);
+        Assert.IsNull(selected.GridOrder);
+        normal.CircularOrder.AddRange(new[] { "create-toggle", "grid" });
+        selected.CircularOrder.AddRange(new[] { "delete", "copy" });
+        custom.For(ContextMenuState.Normal, ContextMenuLayout.Grid);
+        custom.For(ContextMenuState.NormalHold, ContextMenuLayout.Grid);
+        Assert.IsEmpty(normal.GridOrder);
+        Assert.IsEmpty(selected.GridOrder);
+        selected.GridOrder.AddRange(new[] { "copy", "grid" });
+        normal.CircularOrder.Reverse();
+        custom.For(ContextMenuState.Normal, ContextMenuLayout.Grid);
+        custom.For(ContextMenuState.NormalHold, ContextMenuLayout.Grid);
+        CollectionAssert.AreEqual(new[] { "copy", "grid" }, selected.GridOrder);
+        Assert.IsEmpty(normal.GridOrder);
+        CollectionAssert.AreEqual(new[] { "delete", "copy" }, selected.CircularOrder);
+        // Empty but non-null is an explicit reset to the grid defaults, not a
+        // request to snapshot today's customized ring again.
+        selected.GridOrder.Clear();
+        custom.For(ContextMenuState.NormalHold, ContextMenuLayout.Grid);
+        Assert.IsEmpty(selected.GridOrder);
     }
 
     [Test]
@@ -191,7 +243,7 @@ public class AdeContextMenuStateTests
             typeof(AdeMirrorOperation).GetField("verticalEntry", fields).SetValue(mirror, Clone(mirror.Entry, "Vertical mirror"));
             typeof(AdeMirrorOperation).GetField("convertToSlideEntry", fields).SetValue(mirror, Clone(mirror.Entry, "Convert Arc to Slide"));
             create.ClickToCreateItems = create.ClickToCreateItems.Append(Clone(create.ClickToCreateItems[0], "Slide")).ToArray();
-            string[] Ids(ContextMenuState state, bool vertical = false) => manager.GetMenuChoices(state, Layout(vertical)).Select(c => c.Id).ToArray();
+            string[] Ids(ContextMenuState state, bool vertical = false, bool gridStyle = false) => manager.GetMenuChoices(state, Layout(vertical, gridStyle)).Select(c => c.Id).ToArray();
             foreach (bool vertical in new[] { false, true })
             foreach (var state in AdeMarkingMenuManager.EditableStates(Layout(vertical)))
             {
@@ -212,6 +264,51 @@ public class AdeContextMenuStateTests
                 .Concat(AdeMarkingMenuManager.EditableStates(ContextMenuLayout.Vertical).Select(AdeMarkingMenuManager.ContextStateTitle)).ToArray();
             foreach (var title in titles)
                 Assert.LessOrEqual(dropdownText.GetPreferredValues(title).x, 262f, title);
+            // The real runtime menu catalogue (including Arc properties) has
+            // independent factory orders even when ring was edited before grid.
+            var configuredFactory = new Dictionary<ContextMenuState, string[]>
+            {
+                [ContextMenuState.Normal] = new[] { "create-toggle", "grid" },
+                [ContextMenuState.Create] = new[] { "grid", "create-single-arctap", "create-arctap", "create-none", "create-exit", "create-tap", "create-hold", "create-arc" },
+                [ContextMenuState.NormalTapSnap] = new[] { "grid", "create-toggle", "mirror-x", "cut", "copy", "delete", "snap-time" },
+                [ContextMenuState.NormalHold] = new[] { "grid", "convert-slide", "mirror-x", "create-toggle", "delete", "copy", "cut" },
+                [ContextMenuState.NormalHoldSnap] = new[] { "grid", "convert-slide", "mirror-x", "create-toggle", "cut", "copy", "delete", "snap-time" },
+                [ContextMenuState.NormalSlide] = new[] { "grid", "mirror-y", "mirror-x", "create-toggle", "delete", "copy", "cut" },
+                [ContextMenuState.NormalSlideSnap] = new[] { "grid", "create-toggle", "mirror-y", "mirror-x", "cut", "copy", "delete", "snap-time" },
+                [ContextMenuState.NormalArcSnap] = new[] { "grid", "mirror-y", "mirror-x", "create-toggle", "cut", "convert-slide", "copy", "delete", "snap-time" },
+                [ContextMenuState.NormalTrace] = new[] { "grid", "mirror-y", "horizontal-cut", "create-toggle", "mirror-x", "convert-slide", "cut", "copy", "delete" },
+                [ContextMenuState.NormalTraceSnap] = new[] { "grid", "mirror-y", "mirror-x", "convert-slide", "create-toggle", "cut", "horizontal-cut", "copy", "delete", "snap-time" },
+                [ContextMenuState.CreateSelectedBasic] = new[] { "grid", "create-single-arctap", "create-arctap", "create-none", "create-exit", "delete", "create-tap", "create-hold", "create-arc" },
+                [ContextMenuState.CreateSelectedConvert] = new[] { "grid", "create-single-arctap", "create-arctap", "convert-slide", "create-none", "create-exit", "delete", "create-tap", "create-hold", "create-arc" },
+                [ContextMenuState.Operation] = new[] { "grid", "cancel-operation" },
+                [ContextMenuState.ArcOptions] = new[] { "submenu-ArcIsVoid", "submenu-S", "submenu-ArcColor", "submenu-SISI", "submenu-SISO", "submenu-SOSI", "submenu-SOSO", "submenu-SI", "submenu-B", "submenu-SO" }
+            };
+            // The pages without explicitly saved grid order retain their
+            // exact previous effective layout, not an inferred radial layout.
+            var unchangedSelected = new[] { "grid", "create-toggle", "mirror-y", "horizontal-cut", "convert-slide", "mirror-x", "cut", "copy", "snap-time", "delete" };
+            foreach (var state in AdeMarkingMenuManager.EditableStates(ContextMenuLayout.Circular))
+            {
+                var stateOptions = manager.Customization.For(state);
+                var originalCircular = stateOptions.CircularOrder;
+                var originalGrid = stateOptions.GridOrder;
+                stateOptions.GridOrder = null;
+                var stock = Ids(state, gridStyle: true);
+                Assert.IsEmpty(stateOptions.HiddenFor(ContextMenuLayout.Grid), state.ToString());
+                var expectedFactory = configuredFactory.TryGetValue(state, out var configured)
+                    ? configured : unchangedSelected.Where(stock.Contains).ToArray();
+                CollectionAssert.AreEqual(expectedFactory, stock, "Captured factory layout: " + state);
+                stateOptions.GridOrder = null;
+                stateOptions.CircularOrder = Ids(state).Reverse().ToList();
+                CollectionAssert.AreEqual(stock, Ids(state, gridStyle: true), state.ToString());
+                stateOptions.GridOrder = stock.Reverse().ToList();
+                var gridCustom = stateOptions.GridOrder.ToArray();
+                stateOptions.CircularOrder.Reverse();
+                CollectionAssert.AreEqual(gridCustom, Ids(state, gridStyle: true), state.ToString());
+                stateOptions.RestoreDefaults(ContextMenuLayout.Grid);
+                CollectionAssert.AreEqual(stock, Ids(state, gridStyle: true), state.ToString());
+                stateOptions.CircularOrder = originalCircular;
+                stateOptions.GridOrder = originalGrid;
+            }
             CollectionAssert.AreEqual(new[] { "grid", "create-toggle" }, Ids(ContextMenuState.Normal));
             CollectionAssert.AreEqual(new[] { "cancel-operation", "grid" }, Ids(ContextMenuState.Operation));
             CollectionAssert.AreEqual(new[] { "cancel-operation", "grid" }, Ids(ContextMenuState.Operation, true));
@@ -244,11 +341,11 @@ public class AdeContextMenuStateTests
 
             // Pure navigation links disappear if their descendants are all hidden,
             // and return as soon as one child is re-enabled. The primary Arc action
-            // must remain available in both styles even without any children.
+            // must remain available in all three styles even without any children.
             var prune = typeof(AdeMarkingMenuManager).GetMethod("PruneEmptySubMenuLinks", fields);
             var emptyFlag = typeof(MarkingMenuItem).GetField("MenuSubmenuEmpty", fields);
-            MarkingMenuItem[] Prune(IEnumerable<AdeMarkingMenuManager.MenuChoice> entries, bool vertical)
-                => (MarkingMenuItem[])prune.Invoke(manager, new object[] { entries.Select(c => c.Item).ToArray(), Layout(vertical) });
+            MarkingMenuItem[] Prune(IEnumerable<AdeMarkingMenuManager.MenuChoice> entries, bool vertical, bool grid = false)
+                => (MarkingMenuItem[])prune.Invoke(manager, new object[] { entries.Select(c => c.Item).ToArray(), Layout(vertical, grid) });
             var arcOptions = manager.GetMenuChoices(ContextMenuState.ArcOptions, ContextMenuLayout.Vertical);
             var si = arcOptions.First(c => c.Item.name == "SI");
             var siLink = arcOptions.First(c => c.Item.name == "ContextMenuSiOptions");
@@ -276,27 +373,44 @@ public class AdeContextMenuStateTests
             var ringRoot = manager.GetMenuChoices(ContextMenuState.Create, ContextMenuLayout.Circular);
             CollectionAssert.Contains(Prune(ringRoot, false), arc);
             Assert.IsTrue((bool)emptyFlag.GetValue(arc));
-            CollectionAssert.Contains(Prune(rootChoices, true), arcLink, "Ring visibility cannot hide the vertical menu");
+            CollectionAssert.Contains(Prune(ringRoot, false, true), arc);
+            Assert.IsFalse((bool)emptyFlag.GetValue(arc), "Hiding radial children cannot hide grid children");
+            radialOptions.HiddenFor(ContextMenuLayout.Grid).AddRange(Ids(ContextMenuState.ArcOptions, gridStyle: true));
+            CollectionAssert.Contains(Prune(ringRoot, false, true), arc);
+            Assert.IsTrue((bool)emptyFlag.GetValue(arc));
             radialOptions.Hidden.Clear();
             CollectionAssert.Contains(Prune(ringRoot, false), arc);
             Assert.IsFalse((bool)emptyFlag.GetValue(arc));
+            CollectionAssert.Contains(Prune(ringRoot, false, true), arc);
+            Assert.IsTrue((bool)emptyFlag.GetValue(arc), "Showing radial children cannot show hidden grid children");
+            radialOptions.HiddenFor(ContextMenuLayout.Grid).Clear();
+            CollectionAssert.Contains(Prune(ringRoot, false, true), arc);
+            Assert.IsFalse((bool)emptyFlag.GetValue(arc));
 
-            var apply = typeof(AdeMarkingMenuManager).GetMethod("ApplyChoices", fields);
-            MarkingMenuItem[] Shown(ContextMenuState state, bool vertical)
-                => (MarkingMenuItem[])apply.Invoke(manager, new object[] { manager.GetMenuChoices(state, Layout(vertical)).Select(c => c.Item).ToArray(), state, Layout(vertical) });
-            var verticalBefore = Shown(ContextMenuState.ArcOptions, true);
             var choices = manager.GetMenuChoices(ContextMenuState.ArcOptions, ContextMenuLayout.Circular);
-            radialOptions.CircularOrder = choices.Select(c => c.Id).Reverse().ToList();
-            radialOptions.Hidden.Add(choices[0].Id);
-            CollectionAssert.AreEqual(choices.Skip(1).Reverse().Select(c => c.Item), Shown(ContextMenuState.ArcOptions, false));
-            CollectionAssert.AreEqual(verticalBefore, Shown(ContextMenuState.ArcOptions, true));
+            var options = manager.Customization.For(ContextMenuState.ArcOptions);
+            options.GridOrder = choices.Select(c => c.Id).Reverse().ToList();
+            options.HiddenFor(ContextMenuLayout.Grid).Add(choices[0].Id);
+            var apply = typeof(AdeMarkingMenuManager).GetMethod("ApplyChoices", fields);
+            var shown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { choices.Select(c => c.Item).ToArray(), ContextMenuState.ArcOptions, ContextMenuLayout.Grid });
+            CollectionAssert.AreEqual(choices.Skip(1).Reverse().Select(c => c.Item), shown);
+            var ringShown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { choices.Select(c => c.Item).ToArray(), ContextMenuState.ArcOptions, ContextMenuLayout.Circular });
+            CollectionAssert.AreEqual(choices.Select(c => c.Item), ringShown);
             var cancelChoices = manager.GetMenuChoices(ContextMenuState.Operation, ContextMenuLayout.Circular);
             var operationOptions = manager.Customization.For(ContextMenuState.Operation);
             operationOptions.Hidden.AddRange(cancelChoices.Select(c => c.Id));
-            CollectionAssert.AreEqual(new[] { operation.CancelMenuEntry }, Shown(ContextMenuState.Operation, false));
-            CollectionAssert.AreEquivalent(cancelChoices.Select(c => c.Item), Shown(ContextMenuState.Operation, true));
+            var cancelShown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { cancelChoices.Select(c => c.Item).ToArray(), ContextMenuState.Operation, ContextMenuLayout.Circular });
+            CollectionAssert.AreEqual(new[] { operation.CancelMenuEntry }, cancelShown);
+            var gridCancelShown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { cancelChoices.Select(c => c.Item).ToArray(), ContextMenuState.Operation, ContextMenuLayout.Grid });
+            CollectionAssert.AreEquivalent(cancelChoices.Select(c => c.Item), gridCancelShown);
+            operationOptions.HiddenFor(ContextMenuLayout.Grid).AddRange(cancelChoices.Select(c => c.Id));
+            gridCancelShown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { cancelChoices.Select(c => c.Item).ToArray(), ContextMenuState.Operation, ContextMenuLayout.Grid });
+            CollectionAssert.AreEqual(new[] { operation.CancelMenuEntry }, gridCancelShown);
+            var verticalCancelShown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { cancelChoices.Select(c => c.Item).ToArray(), ContextMenuState.Operation, ContextMenuLayout.Vertical });
+            CollectionAssert.AreEquivalent(cancelChoices.Select(c => c.Item), verticalCancelShown);
             operationOptions.HiddenFor(ContextMenuLayout.Vertical).AddRange(cancelChoices.Select(c => c.Id));
-            CollectionAssert.AreEqual(new[] { operation.CancelMenuEntry }, Shown(ContextMenuState.Operation, true));
+            verticalCancelShown = (MarkingMenuItem[])apply.Invoke(manager, new object[] { cancelChoices.Select(c => c.Item).ToArray(), ContextMenuState.Operation, ContextMenuLayout.Vertical });
+            CollectionAssert.AreEqual(new[] { operation.CancelMenuEntry }, verticalCancelShown);
         }
         finally
         {
