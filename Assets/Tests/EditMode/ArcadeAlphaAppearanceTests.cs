@@ -15,11 +15,27 @@ public class ArcadeAlphaAppearanceTests
     public void TapFadeUsesAaDistance(float distance, float alpha)
         => Assert.That(ArcadeAlphaAppearance.TapAlpha(distance), Is.EqualTo(alpha).Within(.000001f));
 
-    [Test]
-    public void TapLengthTruncatesToWholeNativeUnits()
+    [TestCase(1f, 165f, 2.05f)]
+    [TestCase(12.34f, 60f, 2.41f)]
+    [TestCase(50f, 165f, 4.55f)]
+    [TestCase(20f, 165f, 3.01f)] // The reference rounds its phase to float before the final length.
+    [TestCase(-100f, 165f, 0f)]
+    public void TapLengthMatchesWholeNativeUnits(float distance, float velocity, float expected)
+        => Assert.That(ArcadeAlphaAppearance.TapLength(distance, velocity), Is.EqualTo(expected).Within(.000001f));
+
+    [TestCase(0, 10.63f)]
+    [TestCase(1, 6.38f)]
+    [TestCase(2, 2.13f)]
+    [TestCase(3, -2.12f)]
+    [TestCase(4, -6.37f)]
+    [TestCase(5, -10.62f)]
+    public void FixedGroundNoteRenderCentresKeepEditorMapping(int track, float expected)
     {
-        Assert.That(ArcadeAlphaAppearance.TapLength(1, 165), Is.EqualTo(2.05f).Within(.000001f));
-        Assert.That(ArcadeAlphaAppearance.TapLength(-100, 165), Is.Zero);
+        MethodInfo renderX = typeof(LanePosition).GetMethod("RenderWorldX", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.That((float)renderX.Invoke(null, new object[] { track, null }), Is.EqualTo(expected).Within(.000001f));
+        const float lane = .3333f;
+        Assert.That((float)renderX.Invoke(null, new object[] { track, lane }), Is.EqualTo(LanePosition.WorldX(track, lane)));
+        Assert.That(LanePosition.WorldX(track, null), Is.EqualTo(10.625f - 4.25f * track));
     }
 
     [TestCase(84, false, 1)]
@@ -137,11 +153,35 @@ public class ArcadeAlphaAppearanceTests
     }
 
     [TestCase(1280, 720, 0)]
+    [TestCase(1280.625f, 720, 0)] // 1366 × 768
+    [TestCase(1280.6667f, 720, 0)] // 1921 × 1080
+    [TestCase(1280.999f, 720, 0)]
+    [TestCase(1281, 720, -1281 * 50f / 1560f)]
+    [TestCase(1281.9f, 720, -1281 * 50f / 1560f)]
     [TestCase(1280, 960, 0)]
     [TestCase(1560, 720, -50)]
     [TestCase(1680, 720, -50)]
     public void BackgroundShiftUsesBoundedCanvasUnits(float width, float height, float offset)
         => Assert.That(ArcadeAlphaAppearance.BackgroundOffset(new Vector2(width, height)), Is.EqualTo(offset).Within(.0001f));
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TapHeightPreservesHoldPlaneAndConnectionSkyEnd(bool converted)
+    {
+        const BindingFlags constants = BindingFlags.Static | BindingFlags.NonPublic;
+        float tapHeight = (float)typeof(ArcTapNoteManager).GetField("RenderHeight", constants).GetRawConstantValue();
+        float holdLocalHeight = (float)typeof(ArcHoldNoteManager).GetField("RenderHeightInNoteLayer", constants).GetRawConstantValue();
+        Assert.That(tapHeight, Is.EqualTo(.04f));
+        Assert.That(tapHeight + holdLocalHeight, Is.EqualTo(.06f).Within(.000001f));
+
+        var arc = new ArcArc { Timing = 10, EndTiming = 30, XStart = .25f, XEnd = .75f, YStart = .5f, YEnd = .5f, CurveType = ArcCurveType.S };
+        var arcTap = new ArcArcTap { Arc = arc, Timing = 20, IsConvertedVariousSizedArctap = converted };
+        var endpoint = typeof(ArcArcTap).GetMethod("GetConnectionCenter", BindingFlags.Instance | BindingFlags.NonPublic);
+        var center = (Vector2)endpoint.Invoke(arcTap, null);
+        float oldSky = center.y - .5f;
+        float skyRelativeToTap = center.y - (.5f + tapHeight);
+        Assert.That(tapHeight + skyRelativeToTap, Is.EqualTo(oldSky).Within(.000001f));
+    }
 
     [Test]
     public void BackgroundCanvasUpdatesAndResetsAfterAspectChange()
@@ -150,6 +190,7 @@ public class ArcadeAlphaAppearanceTests
         var image = new GameObject("Image", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         var cameraObject = new GameObject("Camera", typeof(Camera));
         var wide = new RenderTexture(2560, 1080, 0);
+        var wideByOnePixel = new RenderTexture(1921, 1080, 0);
         var normal = new RenderTexture(1920, 1080, 0);
         try
         {
@@ -167,6 +208,9 @@ public class ArcadeAlphaAppearanceTests
             camera.targetTexture = wide;
             update.Invoke(skin, null);
             Assert.That(skin.Background.rectTransform.anchoredPosition.y, Is.EqualTo(-50f).Within(.0001f));
+            camera.targetTexture = wideByOnePixel;
+            update.Invoke(skin, null);
+            Assert.That(skin.Background.rectTransform.anchoredPosition, Is.EqualTo(Vector2.zero));
             camera.targetTexture = normal;
             update.Invoke(skin, null);
             Assert.That(skin.Background.rectTransform.anchoredPosition, Is.EqualTo(Vector2.zero));
@@ -174,7 +218,7 @@ public class ArcadeAlphaAppearanceTests
         finally
         {
             Object.DestroyImmediate(image); Object.DestroyImmediate(root); Object.DestroyImmediate(cameraObject);
-            Object.DestroyImmediate(wide); Object.DestroyImmediate(normal);
+            Object.DestroyImmediate(wide); Object.DestroyImmediate(wideByOnePixel); Object.DestroyImmediate(normal);
         }
     }
 }

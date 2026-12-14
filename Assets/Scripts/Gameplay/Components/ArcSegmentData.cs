@@ -63,8 +63,14 @@ namespace Arcade.Gameplay
             // A level, instantaneous solid Arc shows only its leading face. Chart X runs opposite world X.
             bool singleFace = !IsTrace && note.Timing == note.EndTiming && start.y == ToPos.y;
             if (!singleFace || start.x < ToPos.x)
+            {
+                // The native X-minus face samples the texture's right edge at the ridge.
+                Vector4 baseUv = data.UvTransform;
+                if (!IsTrace) data.UvTransform = new Vector4(-1,1,1,0);
                 renderer.Submit(ArcNoteMeshes.Segment, texture, data, "Arc", order,
                     submesh: 1, sortGroup: ArcNoteRenderer.ArcSortGroup.Body, note: note);
+                data.UvTransform = baseUv;
+            }
             if (!singleFace || start.x >= ToPos.x)
                 renderer.Submit(ArcNoteMeshes.Segment, texture, data, "Arc", order + ArcRenderOrder.RightHalfOffset,
                     submesh: 2, sortGroup: ArcNoteRenderer.ArcSortGroup.Body, note: note);
