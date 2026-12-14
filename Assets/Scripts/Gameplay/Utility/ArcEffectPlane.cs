@@ -1,22 +1,23 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 public class ArcEffectPlane : MonoBehaviour
 {
 	public Camera ReferenceCamera;
-	// Start is called before the first frame update
 	public Vector3 GetPositionOnPlane(Vector3 worldPos)
 	{
-		Vector3 normal = -ReferenceCamera.transform.worldToLocalMatrix.inverse.MultiplyVector(Vector3.forward);
-		Plane plane = new Plane(normal, transform.position);
-		Ray ray = new Ray(ReferenceCamera.transform.position, (worldPos - ReferenceCamera.transform.position).normalized);
-		float distance = 0.0f;
-		if (plane.Raycast(ray, out distance))
-		{
-			return ray.GetPoint(distance);
-		}
-		return worldPos;
+		var cameraTransform = ReferenceCamera.transform;
+		return GetPositionOnPlane(worldPos, cameraTransform.position, cameraTransform);
+	}
+
+	internal Vector3 GetPositionOnPlane(Vector3 worldPos, Vector3 cameraPosition, Transform cameraTransform)
+	{
+		Vector3 normal = cameraTransform.localToWorldMatrix.MultiplyVector(Vector3.forward);
+		Vector3 offset = worldPos - cameraPosition;
+		float alongNormal = Vector3.Dot(normal, offset);
+		if (offset.sqrMagnitude <= 1e-10f || Mathf.Approximately(alongNormal, 0)) return worldPos;
+		// Intersect the same camera ray without inverting a matrix or normalizing the ray twice.
+		float fraction = Vector3.Dot(normal, transform.position - cameraPosition) / alongNormal;
+		return fraction > 0 ? cameraPosition + offset * fraction : worldPos;
 	}
 
 	void OnDrawGizmosSelected()

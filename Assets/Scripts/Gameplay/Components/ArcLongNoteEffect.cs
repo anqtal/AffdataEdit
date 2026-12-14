@@ -29,7 +29,7 @@ namespace Arcade.Gameplay
         private bool requested, emitting, played;
         private float stopAt = -1;
         private Vector3? contactPosition;
-        internal bool FadeOnRelease { get; set; }
+        internal bool IsArcContact { get; set; }
         private static readonly int Opacity = Shader.PropertyToID("_Alpha");
 
         // Emitting or still inside the 200 ms stop delay.
@@ -49,14 +49,18 @@ namespace Arcade.Gameplay
                 new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(1, 1) });
             var main = particles.main;
             main.startColor = new ParticleSystem.MinMaxGradient(min, max);
-            material.mainTexture = Texture;
+            pool.SetTexture(instance, Texture, IsArcContact);
         }
 
         public void SetEmission(bool value)
         {
             if (value && !requested && !emitting) activeEffects.Add(this);
             requested = value;
-            if (value) stopAt = -1;
+            if (value)
+            {
+                if (IsArcContact && stopAt >= 0 && material) material.SetFloat(Opacity, 1);
+                stopAt = -1;
+            }
             else if (emitting && stopAt < 0) stopAt = Time.time + .2f;
             enabled = requested || emitting;
         }
@@ -100,7 +104,7 @@ namespace Arcade.Gameplay
             if (!particles)
             {
                 pool = ArcLongNoteParticlePool.Get();
-                instance = pool.Acquire(gameObject.layer);
+                instance = pool.Acquire(gameObject.layer, IsArcContact);
                 particles = instance.Particles;
                 material = instance.Material;
                 material.SetFloat(Opacity, 1);
@@ -133,33 +137,43 @@ namespace Arcade.Gameplay
                 if (FollowTarget == null) SetEmission(false);
             }
             // Arc contact holds full opacity for 100 ms, then fades for another 100 ms.
-            if (FadeOnRelease)
-                material.SetFloat(Opacity, stopAt < 0 ? 1 : Mathf.Clamp01((stopAt - Time.time) / .1f));
+            if (IsArcContact && stopAt >= 0)
+                material.SetFloat(Opacity, Mathf.Clamp01((stopAt - Time.time) / .1f));
         }
 
         private void UpdateSimulationSpace()
         {
-            var manager = ArcEffectManager.Instance;
-            var camera = manager.EffectPlane.ReferenceCamera;
-            Vector3 position = manager.EffectPlane.GetPositionOnPlane(transform.position);
-            float depth = Vector3.Dot(position - camera.transform.position, camera.transform.forward);
+            var plane = ArcEffectManager.Instance.EffectPlane;
+            var camera = plane.ReferenceCamera;
+            var cameraTransform = camera.transform;
+            cameraTransform.GetPositionAndRotation(out var cameraPosition, out var rotation);
+            Vector3 position = plane.GetPositionOnPlane(transform.position, cameraPosition, cameraTransform);
             float height = camera.orthographic ? camera.orthographicSize * 2
-                : 2 * Mathf.Max(.0001f, depth) * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad / 2);
+                : 2 * Mathf.Max(.0001f, Vector3.Dot(position - cameraPosition, rotation * Vector3.forward))
+                    * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad / 2);
+            var particleTransform = particles.transform;
+            particleTransform.SetPositionAndRotation(position, rotation);
+            if (IsArcContact)
+            {
+                // Native ordinary Arc emitter scale is 2.1 in the 1280 x 720 design view.
+                float unit = 2.1f * AppearanceScale * height * Mathf.Min(1f / 720f, camera.aspect / 1280f);
+                particleTransform.localScale = Vector3.one * unit;
+                return;
+            }
             // Alpha's UI camera has orthographicSize=20. Local particle scaling
             // ignores the CanvasScaler parent: size AND velocity are world units.
             float worldUnitScale = height / 40f;
-            particles.transform.SetPositionAndRotation(position, camera.transform.rotation);
             float scale = 1.1f * AppearanceScale * Mathf.Min(camera.aspect / (16f / 9), 1);
-            particles.transform.localScale = new Vector3(scale, scale, 1);
+            particleTransform.localScale = new Vector3(scale, scale, 1);
             // Match Alpha's screen-relative size and motion using the UI camera's
             // 40-unit visible height, not the canvas's 1080 logical pixels.
             var main = particles.main;
-            main.startSize = Scale(instance.Size, worldUnitScale);
-            main.startSpeed = Scale(instance.Speed, worldUnitScale);
+            main.startSize = Scale(pool.HoldSize, worldUnitScale);
+            main.startSpeed = Scale(pool.HoldSpeed, worldUnitScale);
             var velocity = particles.velocityOverLifetime;
-            velocity.x = Scale(instance.VelocityX, worldUnitScale);
-            velocity.y = Scale(instance.VelocityY, worldUnitScale);
-            velocity.z = Scale(instance.VelocityZ, worldUnitScale);
+            velocity.x = Scale(pool.HoldVelocityX, worldUnitScale);
+            velocity.y = Scale(pool.HoldVelocityY, worldUnitScale);
+            velocity.z = Scale(pool.HoldVelocityZ, worldUnitScale);
         }
 
         private static ParticleSystem.MinMaxCurve Scale(ParticleSystem.MinMaxCurve curve, float factor)

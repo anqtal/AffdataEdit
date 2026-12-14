@@ -104,6 +104,61 @@ public class ArcEffectBindingTests
         typeof(ArcArcManager).GetMethod("Update", Members).Invoke(ArcArcManager.Instance, null);
     }
 
+    [TestCase(22u)]
+    [TestCase(851u)]
+    public void ArcContactFollowsRadiusAndShrinksToCommonDiameter(uint seed)
+    {
+        ContactPlayback();
+        var root = new GameObject("Particle motion check");
+        var pool = root.AddComponent<ArcLongNoteParticlePool>();
+        var instance = pool.Acquire(0, true);
+        try
+        {
+            var ps = instance.Particles;
+            var main = ps.main;
+            main.prewarm = false;
+            var emission = ps.emission;
+            emission.enabled = false;
+            ps.randomSeed = seed;
+            ps.Play();
+            ps.Emit(1);
+            var sample = new ParticleSystem.Particle[1];
+            Assert.That(ps.GetParticles(sample), Is.EqualTo(1));
+            float diameter = sample[0].GetCurrentSize(ps);
+            Assert.That(diameter, Is.InRange(170f, 206f));
+            float startAngle = Mathf.Atan2(sample[0].position.y, sample[0].position.x) * Mathf.Rad2Deg;
+            Assert.That(startAngle, Is.InRange(108.99f, 147.01f));
+            float lastAngle = startAngle, lastStep = 0;
+            for (int i = 1; i <= 4; i++)
+            {
+                ps.Simulate(.12f, false, false, true);
+                Assert.That(ps.GetParticles(sample), Is.EqualTo(1));
+                Vector3 position = sample[0].position;
+                float age = 1f - sample[0].remainingLifetime / sample[0].startLifetime;
+                Assert.That(position.magnitude, Is.EqualTo(15f * age).Within(.01f));
+                Assert.That(sample[0].GetCurrentSize(ps), Is.EqualTo(Mathf.Lerp(diameter, 23f, age)).Within(.6f));
+                float angle = Mathf.Atan2(position.y, position.x) * Mathf.Rad2Deg;
+                float step = Mathf.DeltaAngle(lastAngle, angle);
+                Assert.That(step / .12f, Is.InRange(-386.1f, 298.1f));
+                if (i > 1) Assert.That(step, Is.EqualTo(lastStep).Within(.1f));
+                lastAngle = angle;
+                lastStep = step;
+            }
+
+            pool.Release(instance);
+            var hold = pool.Acquire(0);
+            Assert.That(hold, Is.SameAs(instance));
+            Assert.That(hold.Particles.shape.enabled, Is.False);
+            Assert.That(hold.Particles.velocityOverLifetime.radial.constant, Is.Zero);
+            Assert.That(hold.Particles.main.startSize.mode, Is.EqualTo(ParticleSystemCurveMode.TwoConstants));
+        }
+        finally
+        {
+            Object.DestroyImmediate(instance.Material);
+            Object.DestroyImmediate(root);
+        }
+    }
+
     private static ArcArc Instant(int color, float x, int timing = 1000) => new ArcArc
     {
         Timing = timing, EndTiming = timing, LineType = ArcLineType.FalseNotVoid,
@@ -396,6 +451,75 @@ public class ArcEffectBindingTests
     private static void Group(params ArcArc[] notes)
         => typeof(ArcArcManager).GetMethod("CalculateArcGroups", BindingFlags.Static | BindingFlags.NonPublic)
             .Invoke(null, new object[] { new List<ArcArc>(notes) });
+
+    private float RebuildSlamShadow(object visual)
+    {
+        visualType.GetMethod("BuildSegments", Members).Invoke(visual, null);
+        return (float)visualType.GetField("slamShadowOffsetX", Members).GetValue(visual);
+    }
+
+    [TestCase(100, 100, false, -.6375f)]
+    [TestCase(100, 100, true, .6375f)]
+    [TestCase(10, 100, false, .6375f)]
+    [TestCase(10, 20, false, 0f)]
+    public void SlamShadowUsesFirstReachingBranch(int firstDuration, int secondDuration, bool reverse, float expected)
+    {
+        ContactPlayback();
+        typeof(ArcTimingManager).GetField("settingVelocity", Members).SetValue(ArcTimingManager.Instance, 100);
+        var slam = Instant(1, .3f);
+        slam.YStart = slam.YEnd;
+        var first = Instant(1, slam.XEnd);
+        var second = Instant(1, slam.XEnd);
+        first.EndTiming += firstDuration;
+        second.EndTiming += secondDuration;
+        first.CurveType = second.CurveType = ArcCurveType.S;
+        first.YStart = second.YStart = slam.YEnd;
+        first.XEnd = first.XStart + .25f;
+        second.XEnd = second.XStart - .25f;
+        Group(slam, reverse ? second : first, reverse ? first : second);
+
+        var visual = Visual(slam);
+        Assert.That(RebuildSlamShadow(visual), Is.EqualTo(expected).Within(.0001f));
+        // Reusing a visual after an edit must clear its old far corner in both fallback cases.
+        slam.YStart -= .5f;
+        Assert.That(RebuildSlamShadow(visual), Is.Zero);
+        slam.YStart = slam.YEnd;
+        Group(slam);
+        Assert.That(RebuildSlamShadow(visual), Is.Zero);
+    }
+
+    [Test]
+    public void SlamShadowUsesTheCrossingSampleEvenWhenTheSuccessorReversesLater()
+    {
+        ContactPlayback();
+        var timing = ArcTimingManager.Instance;
+        typeof(ArcTimingManager).GetField("settingVelocity", Members).SetValue(timing, 60);
+        timing.Timings.Add(new ArcTiming { Timing = 1080, Bpm = -200 });
+        var slam = Instant(1, .3f);
+        slam.YStart = slam.YEnd;
+        var next = Instant(1, slam.XEnd);
+        next.EndTiming += 200;
+        next.YStart = slam.YEnd;
+        next.CurveType = ArcCurveType.B;
+        next.Smoothness = 2;
+        Group(slam, next);
+
+        bool previous = ArcArcRenderer.AllowCrossTiming;
+        try
+        {
+            ArcArcRenderer.AllowCrossTiming = true;
+            // At 28 samples/s, the 50 ms depth crossing falls between samples 1 and 2.
+            float p = 1f / (28f * .2f);
+            float x1 = ArcAlgorithm.ArcXToWorld(ArcAlgorithm.B(next.XStart, next.XEnd, p));
+            float x2 = ArcAlgorithm.ArcXToWorld(ArcAlgorithm.B(next.XStart, next.XEnd, 2 * p));
+            float expected = (x2 - x1) * (50f * 28f / 1000f);
+            Assert.That(RebuildSlamShadow(Visual(slam)), Is.EqualTo(expected).Within(.0001f));
+        }
+        finally
+        {
+            ArcArcRenderer.AllowCrossTiming = previous;
+        }
+    }
 
     public void ExerciseInstantContactOnHeldColor()
     {

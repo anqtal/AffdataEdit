@@ -183,7 +183,7 @@ namespace Arcade.Gameplay
             if (!state.Effect)
             {
                 state.Effect = CreateLongNoteAnchor($"Arc hit {color}", ArcArcManager.Instance.ArcSkin.JudgeEffect);
-                state.Effect.FadeOnRelease = true;
+                state.Effect.IsArcContact = true;
             }
             return state;
         }
