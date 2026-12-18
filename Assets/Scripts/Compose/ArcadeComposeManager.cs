@@ -539,13 +539,13 @@ namespace Arcade.Compose
             IsEditorMode = !exporting;
             hudPlayerBlend = exporting ? 1 : 0;
             GameplayViewRect = exporting ? new Rect(0, 0, 1, 1) : EditorModeGameplayCameraRect;
-            marqueeActive = false;
-            marqueeTime = 0;
             SetPlayerHud(exporting);
         }
 
         private void SetPlayerHud(bool playing)
         {
+            if (!playing) HideHudMarquee();
+            marqueeTime = 0;
             PauseButtonImage.sprite = playing ? PausePause : PausePlay;
             PauseButton.spriteState = new SpriteState { pressedSprite = playing ? PausePausePressed : PausePlayPressed };
             InfoCanvasGroup.interactable = !playing;
@@ -555,7 +555,7 @@ namespace Arcade.Compose
         }
 
         private float hudPlayerBlend;
-        private CanvasGroup difficultyButtons;
+        private CanvasGroup difficultyButtons, songFields;
         private RectTransform hudRating, hudName, hudComposer, hudDifficulties, hudDifficultyCut;
         private readonly HudMarquee nameMarquee = new HudMarquee(), composerMarquee = new HudMarquee();
         private float marqueeTime;
@@ -595,8 +595,9 @@ namespace Arcade.Compose
                 if (!hudRating)
                 {
                     hudRating = (RectTransform)rect.Find("Difficult");
-                    hudName = (RectTransform)rect.Find("Name");
-                    hudComposer = (RectTransform)rect.Find("Composer");
+                    songFields = rect.Find("SongFields").GetComponent<CanvasGroup>();
+                    hudName = (RectTransform)songFields.transform.Find("Name");
+                    hudComposer = (RectTransform)songFields.transform.Find("Composer");
                     hudDifficulties = (RectTransform)rect.Find("Difficulties");
                     difficultyButtons = hudDifficulties.gameObject.AddComponent<CanvasGroup>();
                     hudDifficultyCut = rect.Find("DifficultyCut") as RectTransform;
@@ -616,9 +617,12 @@ namespace Arcade.Compose
                 // Like AA (text clipped at -36 with the panel 25 out), text ends 11 units
                 // inside the visible edge; fields have 10 units of padding on each side.
                 float fieldRight = shift - 1;
-                hudName.sizeDelta = new Vector2(fieldRight - hudName.anchoredPosition.x, hudName.sizeDelta.y);
-                hudComposer.sizeDelta = new Vector2(fieldRight - hudComposer.anchoredPosition.x, hudComposer.sizeDelta.y);
-                UpdateHudMarquee();
+                if (IsEditorMode)
+                {
+                    hudName.sizeDelta = new Vector2(fieldRight - hudName.anchoredPosition.x, hudName.sizeDelta.y);
+                    hudComposer.sizeDelta = new Vector2(fieldRight - hudComposer.anchoredPosition.x, hudComposer.sizeDelta.y);
+                }
+                else UpdateHudMarquee(fieldRight);
             }
         }
         private readonly Vector3[] hudCorners = new Vector3[4];
@@ -642,66 +646,105 @@ namespace Arcade.Compose
             return Mathf.Min(0, edge.x);
         }
 
-        private void UpdateHudMarquee()
+        private void UpdateHudMarquee(float fieldRight)
         {
-            // In play mode, long titles and artists roll so the whole text can be read.
-            bool play = hudPlayerBlend > .999f;
-            if (play)
+            if (!marqueeActive)
             {
-                if (!marqueeActive) marqueeTime = 0;
-                marqueeTime += GameplayManager.Exporting ? 1f / 60 : Time.unscaledDeltaTime;
+                // The editor keeps its own text, scroll position, selection and clipping hierarchy.
+                nameMarquee.Show(InfoCanvasGroup.transform, hudName);
+                composerMarquee.Show(InfoCanvasGroup.transform, hudComposer);
+                songFields.alpha = 0;
+                songFields.blocksRaycasts = false;
+                marqueeActive = true;
             }
-            else if (!marqueeActive) return;
-            marqueeActive = play;
-            if (!nameMarquee.Field) nameMarquee.Field = hudName.GetComponent<InputField>();
-            if (!composerMarquee.Field) composerMarquee.Field = hudComposer.GetComponent<InputField>();
-            nameMarquee.Update(play, marqueeTime);
-            composerMarquee.Update(play, marqueeTime);
+            if (hudPlayerBlend > .999f)
+                marqueeTime += GameplayManager.Exporting ? 1f / 60 : Time.unscaledDeltaTime;
+            nameMarquee.Layout(fieldRight, marqueeTime);
+            composerMarquee.Layout(fieldRight, marqueeTime);
+        }
+
+        private void HideHudMarquee()
+        {
+            if (!marqueeActive) return;
+            nameMarquee.Hide();
+            composerMarquee.Hide();
+            songFields.alpha = 1;
+            songFields.blocksRaycasts = true;
+            marqueeActive = false;
         }
 
         private sealed class HudMarquee
         {
             private const float Hold = 2, Speed = 40, Gap = 48;
-            public InputField Field;
-            private string measuredText;
-            private float textWidth;
-            private Text continuation;
+            private RectTransform viewport;
+            private Text label, continuation;
+            private float textWidth, rightInset;
 
-            public void Update(bool play, float time)
+            public void Show(Transform panel, RectTransform row)
             {
-                if (!Field) return;
-                var label = Field.textComponent;
-                float offset = 0;
-                if (play)
+                if (!viewport)
                 {
-                    if (measuredText != label.text)
-                    {
-                        measuredText = label.text;
-                        textWidth = label.GetPreferredValues(measuredText).x;
-                    }
-                    float overflow = textWidth - Field.textViewport.rect.width;
-                    if (overflow > 0)
-                    {
-                        // Keep moving left; the next copy follows after a readable gap.
-                        // At the wrap boundary the two identical copies exchange places.
-                        float period = textWidth + Gap;
-                        offset = -Mathf.Repeat(Mathf.Max(0, time - Hold) * Speed, period);
-                        if (!continuation)
-                        {
-                            continuation = UnityEngine.Object.Instantiate(label, label.transform.parent);
-                            continuation.name = "MarqueeContinuation";
-                            continuation.raycastTarget = false;
-                        }
-                        continuation.text = measuredText;
-                        continuation.color = label.color;
-                        continuation.rectTransform.anchoredPosition = new Vector2(offset + period, label.rectTransform.anchoredPosition.y);
-                    }
+                    // This mask is a sibling of the editing group, outside the input field.
+                    var root = new GameObject(row.name + " Marquee", typeof(RectTransform), typeof(RectMask2D));
+                    root.layer = panel.gameObject.layer;
+                    viewport = (RectTransform)root.transform;
+                    viewport.SetParent(panel, false);
+                    viewport.anchorMin = viewport.anchorMax = Vector2.one;
+                    viewport.pivot = new Vector2(0, 1);
+                    label = CreateLabel();
+                    continuation = CreateLabel();
                 }
-                if (continuation) continuation.gameObject.SetActive(play && textWidth > Field.textViewport.rect.width);
-                var rect = label.rectTransform;
-                // Leaving play mode resets the roll; editing then scrolls as usual.
-                rect.anchoredPosition = new Vector2(offset, rect.anchoredPosition.y);
+                viewport.gameObject.SetActive(true);
+                var field = row.GetComponent<InputField>();
+                viewport.anchoredPosition = row.anchoredPosition + new Vector2(field.textViewport.offsetMin.x, 0);
+                rightInset = -field.textViewport.offsetMax.x;
+                viewport.sizeDelta = field.textViewport.rect.size;
+                var style = field.textComponent;
+                string value = field.text;
+                if (string.IsNullOrEmpty(value) && field.placeholder is Text placeholder)
+                {
+                    style = placeholder;
+                    value = placeholder.text;
+                }
+                SetLine(label, style, value);
+                SetLine(continuation, style, value);
+                textWidth = label.GetPreferredValues(value).x;
             }
+
+            private Text CreateLabel()
+            {
+                var obj = new GameObject("Line", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+                obj.layer = viewport.gameObject.layer;
+                var rect = (RectTransform)obj.transform;
+                rect.SetParent(viewport, false);
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                return obj.GetComponent<Text>();
+            }
+
+            private static void SetLine(Text line, Text style, string value)
+            {
+                line.name = style.name;
+                AdeEditorText.Configure(line, style.fontSize, style.font);
+                line.fontSharedMaterial = style.fontSharedMaterial;
+                line.color = style.color;
+                line.text = value;
+            }
+
+            public void Layout(float fieldRight, float time)
+            {
+                float width = Mathf.Max(0, fieldRight - viewport.anchoredPosition.x - rightInset);
+                viewport.sizeDelta = new Vector2(width, viewport.sizeDelta.y);
+                bool scroll = textWidth > width;
+                float period = textWidth + Gap;
+                float offset = scroll ? -Mathf.Repeat(Mathf.Max(0, time - Hold) * Speed, period) : 0;
+                label.rectTransform.anchoredPosition = new Vector2(offset, 0);
+                continuation.gameObject.SetActive(scroll);
+                if (scroll) continuation.rectTransform.anchoredPosition = new Vector2(offset + period, 0);
+            }
+
+            public void Hide() => viewport.gameObject.SetActive(false);
         }
 
         public Rect GameplayViewRect { get; private set; } = new Rect(.05f, .05f, .9f, .9f);

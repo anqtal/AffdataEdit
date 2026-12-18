@@ -137,10 +137,11 @@ namespace Arcade.Compose
                 placeholder.alignment = TextAlignmentOptions.Capline;
             UseCjkPlaceholder(ratingInput);
             // AA's title/artist lines (-145/-173) are centred on the cover (-113 to -203).
-            var name = (RectTransform)panel.Find("Name");
+            var fields = panel.Find("SongFields");
+            var name = (RectTransform)fields.Find("Name");
             name.anchoredPosition = new Vector2(-255, -125);
             name.sizeDelta = new Vector2(name.sizeDelta.x, 40);
-            var composer = (RectTransform)panel.Find("Composer");
+            var composer = (RectTransform)fields.Find("Composer");
             composer.anchoredPosition = new Vector2(-255, -153);
             composer.sizeDelta = new Vector2(composer.sizeDelta.x, 40);
             // AA's title/artist are 40/32 pt at 0.5 x 1.02 scale.
