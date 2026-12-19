@@ -7,7 +7,7 @@ namespace Arcade.Compose
 {
     internal sealed class FullPlaybackView : System.IDisposable
     {
-        private const float JacketSize = 450;
+        private const float JacketWidth = 450;
         private static readonly Vector2 Top = new Vector2(.5f, 1);
         private static readonly Vector2 Middle = new Vector2(.5f, .5f);
         private readonly RectTransform root, info, credits, titleBand, jacket, loadShadow, left, right;
@@ -88,10 +88,8 @@ namespace Arcade.Compose
             jacket = Art("song_jacket_back_light", info, Top, Middle, 0, -350);
             coverFade = jacket.gameObject.AddComponent<CanvasGroup>();
             Opacity(jacket.GetComponent<Image>(), .784f);
-            var frame = Rect("Jacket frame", jacket);
-            Place(frame, Middle, Middle, -4, 4, Vector2.one * JacketSize);
-            frame.gameObject.AddComponent<RectMask2D>();
-            cover = Picture("Jacket", frame);
+            cover = Picture("Jacket", jacket);
+            Place(cover.rectTransform, Middle, Middle, -4, 4, Vector2.one * JacketWidth);
             titleBand = Art("title_back", info, Top, Middle, 0, -630);
             titleFade = titleBand.gameObject.AddComponent<CanvasGroup>();
             Opacity(titleBand.GetComponent<Image>(), .235f);
@@ -210,9 +208,12 @@ namespace Arcade.Compose
             var shutter = AdeShutterManager.Instance;
             left.GetComponent<Image>().sprite = shutter.Left.GetComponent<Image>().sprite;
             right.GetComponent<Image>().sprite = shutter.Right.GetComponent<Image>().sprite;
-            cover.sprite = project.CoverImage.sprite;
-            var size = cover.sprite ? cover.sprite.rect.size : Vector2.one;
-            Place(cover.rectTransform, Middle, Middle, 0, 0, size * (JacketSize / Mathf.Min(size.x, size.y)));
+            CoverLayout.SetSprite(cover, project.CoverImage.sprite);
+            // The backing artwork includes an offset shadow around its 450-unit face.
+            float coverRatio = cover.rectTransform.rect.height / JacketWidth;
+            var backing = jacket.GetComponent<Image>().sprite.rect.size;
+            jacket.sizeDelta = new Vector2(backing.x, backing.y * coverRatio);
+            cover.rectTransform.anchoredPosition = new Vector2(-4, 4 * coverRatio);
             title.SetText(project.CurrentProjectMetadata.Title ?? "");
             titleWidth = title.Width;
             var difficulties = project.CurrentProjectMetadata.Difficulties;

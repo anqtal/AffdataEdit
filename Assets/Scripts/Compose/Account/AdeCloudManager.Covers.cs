@@ -71,10 +71,9 @@ namespace Arcade.Compose
                     }
                     if (!item.image) continue;
                     item.image.texture = cached.texture;
-                    float aspect = (float)cached.texture.width / cached.texture.height;
-                    item.image.uvRect = aspect > 1
-                        ? new Rect((1 - 1 / aspect) / 2, 0, 1 / aspect, 1)
-                        : new Rect(0, (1 - aspect) / 2, 1, aspect);
+                    var frame = item.image.transform.parent.GetComponent<LayoutElement>();
+                    frame.minHeight = frame.preferredHeight = CoverLayout.HeightForWidth(frame.preferredWidth,
+                        new Vector2(cached.texture.width, cached.texture.height));
                     item.image.color = Color.white;
                 }
             }

@@ -153,8 +153,26 @@ namespace Arcade.Compose
 		private void Awake()
 		{
 			Instance = this;
+			CreateCoverArtwork();
 			ConfigureHudInputNavigation(Name, Composer, Diff);
 			CreateDifficultyCut();
+		}
+
+		private void CreateCoverArtwork()
+		{
+			// Keep the original Open button and its hit area independent of the artwork height.
+			var buttonImage = CoverImage;
+			var artwork = new GameObject("Artwork", typeof(RectTransform), typeof(Image));
+			artwork.layer = buttonImage.gameObject.layer;
+			artwork.transform.SetParent(buttonImage.transform, false);
+			artwork.transform.SetAsFirstSibling();
+			CoverImage = artwork.GetComponent<Image>();
+			CoverImage.raycastTarget = false;
+			CoverImage.rectTransform.sizeDelta = buttonImage.rectTransform.rect.size;
+			CoverLayout.SetSprite(CoverImage, buttonImage.sprite);
+			buttonImage.GetComponent<Button>().targetGraphic = CoverImage;
+			buttonImage.sprite = null;
+			buttonImage.color = Color.clear;
 		}
 
         private void CreateDifficultyCut()
@@ -424,7 +442,7 @@ namespace Arcade.Compose
 				CoverSprite = null;
 			}
 			RefreshDifficultyAppearance(-1);
-			CoverImage.sprite = DefaultCover;
+			CoverLayout.SetSprite(CoverImage, DefaultCover);
 			Name.text = "";
 			Composer.text = "";
 			Diff.text = "";
@@ -706,7 +724,7 @@ namespace Arcade.Compose
 		{
 			if (CoverImage.sprite == DefaultCover)
 			{
-				CoverImage.sprite = cover;
+				CoverLayout.SetSprite(CoverImage, cover);
 			}
 			DefaultCover = cover;
 		}
@@ -887,7 +905,7 @@ namespace Arcade.Compose
 					CoverSprite = sprite;
 					coverSize = info.Length;
 					coverModifiedTicks = info.LastWriteTimeUtc.Ticks;
-					CoverImage.sprite = CoverSprite;
+					CoverLayout.SetSprite(CoverImage, CoverSprite);
 					return;
 				}
 			}
@@ -895,7 +913,7 @@ namespace Arcade.Compose
 			if (Cover) Destroy(Cover);
 			CoverSprite = null;
 			Cover = null;
-			CoverImage.sprite = DefaultCover;
+			CoverLayout.SetSprite(CoverImage, DefaultCover);
 		}
 		struct AudioSpec
 		{
