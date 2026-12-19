@@ -53,7 +53,7 @@ namespace Arcade.Compose
             }
             canvas.sortingOrder = 9999;
             regular = Font("Kazesawa-Regular");
-            light = Font("ShutterSC-Light");
+            light = Font("NotoSansCJKsc-Light");
 
             finish = Rect("Last judgement", root);
             var bottom = new Vector2(.5f, 0);

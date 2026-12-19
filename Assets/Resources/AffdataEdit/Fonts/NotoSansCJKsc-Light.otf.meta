@@ -8,9 +8,9 @@ TrueTypeFontImporter:
   characterSpacing: 0
   characterPadding: 1
   includeFontData: 1
-  fontName: AE Shutter SC
+  fontName: Noto Sans CJK SC Light
   fontNames:
-  - AE Shutter SC
+  - Noto Sans CJK SC Light
   fallbackFontReferences: []
   customCharacters:
   fontRenderingMode: 0
