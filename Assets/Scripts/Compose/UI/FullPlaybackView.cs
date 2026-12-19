@@ -13,9 +13,9 @@ namespace Arcade.Compose
         private readonly CanvasGroup coverFade, titleFade, creditsFade, shadowFade;
         private readonly Image curtain, cover;
         private readonly bool capture;
-        private readonly TMP_Text title;
-        private readonly TMP_Text[] names = new TMP_Text[3];
-        private readonly TMP_Text[] labels = new TMP_Text[3];
+        private readonly ShutterLine title;
+        private readonly ShutterLine[] names = new ShutterLine[3];
+        private readonly ShutterLine[] labels = new ShutterLine[3];
         private readonly RectTransform result;
         private readonly Image dim, band, upper, lower, emblem, status;
         private readonly RectTransform finish;
@@ -52,8 +52,8 @@ namespace Arcade.Compose
                 scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             }
             canvas.sortingOrder = 9999;
-            regular = Font("Regular", .5f);
-            light = Font("Light", .31f);
+            regular = Font("Kazesawa-Regular");
+            light = Font("ShutterSC-Light");
 
             finish = Rect("Last judgement", root);
             var bottom = new Vector2(.5f, 0);
@@ -93,19 +93,20 @@ namespace Arcade.Compose
             titleBand = Art("title_back", info, Top, Middle, 0, -630);
             titleFade = titleBand.gameObject.AddComponent<CanvasGroup>();
             Opacity(titleBand.GetComponent<Image>(), .235f);
-            title = Text("Title", titleBand, 70, TextAlignmentOptions.Center);
-            Place(title.rectTransform, Middle, Middle, 0, 0, new Vector2(1200, 100));
+            title = new ShutterLine("Title", titleBand, regular, 70, TextAlignmentOptions.Center, 140);
+            Place(title.RectTransform, Middle, Middle, 0, 0, new Vector2(1200, 100));
             credits = Rect("Credits", info);
             creditsFade = credits.gameObject.AddComponent<CanvasGroup>();
             string[] captions = { "音乐", "插画", "谱面设计" };
             float[] rows = { -225, -298, -470 };
             for (int i = 0; i < captions.Length; i++)
             {
-                labels[i] = Text(captions[i], credits, i == 2 ? 15 : 20, TextAlignmentOptions.TopRight, true);
-                labels[i].text = captions[i];
-                names[i] = Text(captions[i] + "署名", credits, i == 2 ? 21 : 28, TextAlignmentOptions.TopRight);
-                Place(labels[i].rectTransform, Top, Vector2.one, -290, rows[i], new Vector2(360, 30));
-                Place(names[i].rectTransform, Top, Vector2.one, -290, rows[i] - (i == 2 ? 17 : 20), new Vector2(360, 105));
+                labels[i] = new ShutterLine(captions[i], credits, light, i == 2 ? 15 : 20, TextAlignmentOptions.TopRight, 80);
+                labels[i].SetText(captions[i]);
+                names[i] = new ShutterLine(captions[i] + "署名", credits, regular, i == 2 ? 21 : 28,
+                    TextAlignmentOptions.TopRight, (byte)(i == 2 ? 65 : 80));
+                Place(labels[i].RectTransform, Top, Vector2.one, -290, rows[i], new Vector2(360, 30));
+                Place(names[i].RectTransform, Top, Vector2.one, -290, rows[i] - (i == 2 ? 17 : 20), new Vector2(360, 105));
             }
             if (capture)
                 foreach (var child in root.GetComponentsInChildren<Transform>(true))
@@ -153,26 +154,41 @@ namespace Arcade.Compose
             return image.rectTransform;
         }
 
-        private static TMP_FontAsset Font(string weight, float shadow)
+        private static TMP_FontAsset Font(string name)
         {
-            var source = Resources.Load<Font>("AffdataEdit/Fonts/Kazesawa-" + weight);
+            var source = Resources.Load<Font>("AffdataEdit/Fonts/" + name);
             var font = TMP_FontAsset.CreateFontAsset(source);
             font.fallbackFontAssetTable = new List<TMP_FontAsset> { AdeEditorText.Font };
-            font.material.EnableKeyword("UNDERLAY_ON");
-            font.material.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0, 0, 0, shadow));
-            font.material.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, .5f);
-            font.material.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, -.5f);
             return font;
         }
 
-        private TMP_Text Text(string name, Transform parent, float size, TextAlignmentOptions alignment, bool caption = false)
+        // A second glyph layer gives every font (including fallbacks) the same design-space
+        // offset. Both layers inherit fitting, shutter motion and fading from their parent.
+        private sealed class ShutterLine
         {
-            var label = Rect(name, parent).gameObject.AddComponent<TextMeshProUGUI>();
-            AdeEditorText.Configure(label, size);
-            label.font = caption ? light : regular;
-            label.alignment = alignment;
-            label.color = Color.white;
-            return label;
+            internal readonly RectTransform RectTransform;
+            private readonly TMP_Text shadow, face;
+
+            internal ShutterLine(string name, Transform parent, TMP_FontAsset font, float size,
+                TextAlignmentOptions alignment, byte shadowAlpha)
+            {
+                RectTransform = Rect(name, parent);
+                shadow = Layer("Shadow", new Color32(0, 0, 0, shadowAlpha));
+                shadow.rectTransform.anchoredPosition = new Vector2(2, -2);
+                face = Layer("Face", Color.white);
+
+                TMP_Text Layer(string layerName, Color color)
+                {
+                    var text = Rect(layerName, RectTransform).gameObject.AddComponent<TextMeshProUGUI>();
+                    AdeEditorText.Configure(text, size, font);
+                    text.alignment = alignment;
+                    text.color = color;
+                    return text;
+                }
+            }
+
+            internal void SetText(string value) => shadow.text = face.text = value;
+            internal float Width => face.GetPreferredValues(face.text).x;
         }
 
         private static void Opacity(Image image, float alpha)
@@ -193,8 +209,8 @@ namespace Arcade.Compose
             left.GetComponent<Image>().sprite = shutter.Left.GetComponent<Image>().sprite;
             right.GetComponent<Image>().sprite = shutter.Right.GetComponent<Image>().sprite;
             cover.sprite = project.CoverImage.sprite;
-            title.text = project.CurrentProjectMetadata.Title ?? "";
-            titleWidth = title.GetPreferredValues(title.text).x;
+            title.SetText(project.CurrentProjectMetadata.Title ?? "");
+            titleWidth = title.Width;
             var difficulties = project.CurrentProjectMetadata.Difficulties;
             var difficulty = difficulties != null && (uint)project.CurrentDifficulty < (uint)difficulties.Length
                 ? difficulties[project.CurrentDifficulty] : null;
@@ -203,11 +219,12 @@ namespace Arcade.Compose
             {
                 string value = (values[i] ?? "").Replace("\\n", "\n");
                 bool visible = !string.IsNullOrWhiteSpace(value);
-                names[i].gameObject.SetActive(visible);
-                labels[i].gameObject.SetActive(visible);
-                names[i].text = value;
-                float ratio = Mathf.Min(1, 360 / Mathf.Max(1, names[i].GetPreferredValues(value).x));
-                names[i].rectTransform.localScale = new Vector3(ratio, .5f + .5f * ratio, 1);
+                names[i].RectTransform.gameObject.SetActive(visible);
+                labels[i].RectTransform.gameObject.SetActive(visible);
+                if (!visible) continue;
+                names[i].SetText(value);
+                float ratio = Mathf.Min(1, 360 / Mathf.Max(1, names[i].Width));
+                names[i].RectTransform.localScale = new Vector3(ratio, .5f + .5f * ratio, 1);
             }
             Canvas.ForceUpdateCanvases();
             Intro(0, false);
@@ -243,8 +260,8 @@ namespace Arcade.Compose
             credits.anchoredPosition = new Vector2(50 * OutSine(reveal), 0);
             float width = Mathf.Min(root.rect.width * .95f, titleWidth);
             titleBand.sizeDelta = new Vector2(width, 58);
-            title.rectTransform.localScale = Vector3.one * (width / Mathf.Max(1, titleWidth));
-            title.rectTransform.anchoredPosition = new Vector2(-50 * (1 - OutSine(reveal)), 0);
+            title.RectTransform.localScale = Vector3.one * (width / Mathf.Max(1, titleWidth));
+            title.RectTransform.anchoredPosition = new Vector2(-50 * (1 - OutSine(reveal)), 0);
         }
 
         private static Sprite[] ResultSprites(bool success)
