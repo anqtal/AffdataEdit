@@ -330,7 +330,7 @@ namespace Arcade.Compose.Feature
             PreviewTimeline timeline, int delay, PreviewEncoder.Choice preferred, PreviewEncoder.Quality selectedQuality, Shader shader, CancellationToken token)
         {
             var game = ArcGameplayManager.Instance;
-            PreviewAudioMix NewMix() => new PreviewAudioMix(work, ArcAudioManager.Instance.Clip, game.ChartAudioOffset, game.GlobalAudioOffset, delay, timeline.MusicAt, timeline.FadeAt, timeline.SampleLimit);
+            PreviewAudioMix NewMix() => new PreviewAudioMix(work, ArcAudioManager.Instance.Clip, game.ChartAudioOffset, game.GlobalAudioOffset, timeline.MusicAt, timeline.FadeAt, timeline.SampleLimit);
             foreach (var route in PreviewEncoder.Routes(preferred))
             {
                 token.ThrowIfCancellationRequested();

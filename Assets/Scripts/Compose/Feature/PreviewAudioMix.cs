@@ -11,7 +11,7 @@ namespace Arcade.Compose.Feature
     {
         internal const int Rate = 48000;
         internal static PreviewAudioMix Current;
-        private readonly int origin, visualDelay;
+        private readonly int origin;
         private readonly Dictionary<BassClip, string> files = new Dictionary<BassClip, string>();
         private readonly List<Cue> cues = new List<Cue>();
         private readonly string directory;
@@ -29,14 +29,13 @@ namespace Arcade.Compose.Feature
             internal int Dedup;
         }
 
-        internal PreviewAudioMix(string directory, BassClip music, int chartOffset, int globalOffset, int visualDelay, int musicAt, int? fadeAt, long sampleLimit)
+        internal PreviewAudioMix(string directory, BassClip music, int chartOffset, int globalOffset, int musicAt, int? fadeAt, long sampleLimit)
         {
             this.directory = directory;
             MusicAt = musicAt;
             FadeAt = fadeAt;
             SampleLimit = sampleLimit;
             origin = checked(musicAt + chartOffset + globalOffset);
-            this.visualDelay = visualDelay;
             Music = FileFor(music);
             MusicGain = BassAudio.MusicVolume;
         }
@@ -54,7 +53,7 @@ namespace Arcade.Compose.Feature
             return path;
         }
 
-        internal static void Add(BassClip clip, BassAudio.Bus bus, int timing, bool guide = false, bool arc = false)
+        internal static void Add(BassClip clip, BassAudio.Bus bus, int timing, bool arc = false)
         {
             var mix = Current;
             if (mix == null || !clip) return;
@@ -62,7 +61,7 @@ namespace Arcade.Compose.Feature
                 : bus == BassAudio.Bus.ChartSfx ? BassAudio.MusicVolume : BassAudio.EffectVolume;
             if (gain <= 0) return;
             mix.cues.Add(new Cue {
-                Start = ((long)mix.origin + timing + (guide ? mix.visualDelay : 0)) * (Rate / 1000),
+                Start = ((long)mix.origin + timing) * (Rate / 1000),
                 Clip = clip, Gain = gain,
                 Dedup = bus == BassAudio.Bus.Effect ? (arc ? 2 : 1) : 0
             });

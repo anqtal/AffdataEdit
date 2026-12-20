@@ -18,6 +18,7 @@ namespace Arcade.Gameplay
 
 		private readonly List<int> timings = new List<int>();
 		private readonly HashSet<int> collected = new HashSet<int>();
+		private readonly HashSet<int> inclusiveHeads = new HashSet<int>();
 		private readonly List<ArcArc> arcsByEnd = new List<ArcArc>();
 		private BassClip clip;
 		private int next;
@@ -53,7 +54,7 @@ namespace Arcade.Gameplay
 		{
 			var game = ArcGameplayManager.Instance;
 			if (!clip || !game || !game.IsLoaded || game.Chart == null) return;
-			int timing = game.ChartTiming;
+			int timing = game.SoundChartTiming;
 			bool playing = game.IsPlaying;
 			// Notes are edited while paused, so the cue list is rebuilt when playback starts.
 			if (playing && !wasPlaying)
@@ -69,10 +70,12 @@ namespace Arcade.Gameplay
 			}
 			if (timing < lastTiming - SeekBackwardMs || timing > lastTiming + SeekForwardMs) SkipTo(timing);
 			bool play = false;
-			while (next < timings.Count && timings[next] <= timing)
+			// Hold and slide heads fire at equality. Taps and arcs fire after crossing the head.
+			while (next < timings.Count && (timings[next] < timing
+				|| timings[next] == timing && inclusiveHeads.Contains(timing)))
 			{
-				if (game.Exporting) Arcade.Compose.Feature.PreviewAudioMix.Add(clip, BassAudio.Bus.Guide, timings[next], guide: true);
-                else play = true;
+				if (game.Exporting) Arcade.Compose.Feature.PreviewAudioMix.Add(clip, BassAudio.Bus.Guide, timings[next]);
+				else play = true;
 				next++;
 			}
 			if (play) BassAudio.PlayOneShot(clip, BassAudio.Bus.Guide);
@@ -81,7 +84,7 @@ namespace Arcade.Gameplay
 
 		private void SkipTo(int timing)
 		{
-			int index = timings.BinarySearch(timing + 1);
+			int index = timings.BinarySearch(timing);
 			next = index < 0 ? ~index : index;
 			lastTiming = timing;
 		}
@@ -89,12 +92,14 @@ namespace Arcade.Gameplay
 		private void Rebuild()
 		{
 			collected.Clear();
+			inclusiveHeads.Clear();
 			foreach (ArcTap tap in ArcTapNoteManager.Instance.Taps)
 				if (!tap.NoInput()) collected.Add(tap.Timing);
 			foreach (ArcHold hold in ArcHoldNoteManager.Instance.Holds)
-				if (!hold.NoInput()) collected.Add(hold.Timing);
+				if (!hold.NoInput()) inclusiveHeads.Add(hold.Timing);
 			foreach (ArcSlide slide in ArcSlideManager.Instance.Slides)
-				if (slide.IsGroupHead && !slide.NoInput() && slide.EndTiming > slide.Timing) collected.Add(slide.Timing);
+				if (slide.IsGroupHead && !slide.NoInput() && slide.EndTiming > slide.Timing) inclusiveHeads.Add(slide.Timing);
+			collected.UnionWith(inclusiveHeads);
 			arcsByEnd.Clear();
 			foreach (ArcArc arc in ArcArcManager.Instance.Arcs)
 			{
