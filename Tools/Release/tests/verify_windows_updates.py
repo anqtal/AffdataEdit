@@ -103,7 +103,7 @@ def run(args):
     launch("cached-floor-old-manifest", manifests["old-tiered"], "minor")
     launch("sha-only-old-manifest", {**manifests["legacy"], "version": major["version"]}, "minor")
     launch("cached-floor-current", manifests["legacy"], "current")
-    launch("minor-after-missed-major", manifests["after"], "minor")
+    launch("minor-after-missed-major", manifests["after"], "major", major["reason"])
     launch("minor-stray-reason", {**manifests["minor"], "reason": "隐藏"}, "minor")
     launch("reason-missing", {k: v for k, v in major.items() if k != "reason"}, "major")
     launch("reason-raw-whitespace", {**major, "reason": " \t\n　"}, "major")
