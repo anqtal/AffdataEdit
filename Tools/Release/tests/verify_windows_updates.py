@@ -73,7 +73,7 @@ def run(args):
         if choice != "current":
             expected.append("AE_TEST_BUTTONS " + ("重试|继续使用" if choice == "offline" else "立即更新|暂不更新"))
         if choice not in ("current", "offline"):
-            title = "发现新版本" if choice == "minor" else "重要更新"
+            title = "发现新版本" if choice == "minor" else "发现新版本 | 重要更新"
             encoded = base64.b64encode(reason.encode("utf-8")).decode("ascii")
             expected.append(f"AE_TEST_PROMPT {title}|{encoded}|" + ("shown" if reason else "collapsed"))
         if choice != "install":

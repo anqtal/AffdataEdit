@@ -40,7 +40,7 @@ namespace Arcade.Compose
             bool important = manifest["important"]?.Type == JTokenType.Boolean && manifest.Value<bool>("important");
             string reason = important && manifest["reason"]?.Type == JTokenType.String
                 ? manifest.Value<string>("reason").Trim() : "";
-            Prompt = important ? "重要更新" : "发现新版本";
+            Prompt = important ? "发现新版本 | 重要更新" : "发现新版本";
             if (reason.Length > 0) Prompt += "\n" + reason;
             long remoteSequence = Sequence(manifest);
             return !Matches(latest) && (remoteSequence <= 0 || installedSequence <= 0 || remoteSequence > installedSequence);

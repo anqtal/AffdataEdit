@@ -81,8 +81,8 @@ Windows 不删除本地额外文件；macOS 整体替换 `AffdataEdit.app`，删
 | 最新清单 | 标题 | 原因区域 |
 | --- | --- | --- |
 | 普通提交、缺少 `important` 或值为 `false` | 发现新版本 | 收起，即使清单中有原因 |
-| `important: true` 且 `reason` 为非空字符串 | 重要更新 | 在标题下以纯文本显示，保留正文换行 |
-| `important: true` 且原因缺失、为空或全是空白 | 重要更新 | 收起，按钮紧跟标题 |
+| `important: true` 且 `reason` 为非空字符串 | 发现新版本 \| 重要更新 | 在标题下以纯文本显示，保留正文换行 |
+| `important: true` 且原因缺失、为空或全是空白 | 发现新版本 \| 重要更新 | 收起，按钮紧跟标题 |
 
 `build-version.txt` 和清单的 `version` 继续使用完整 commit SHA。SHA 相同直接进入编辑器。安装目录有 SHA 匹配的 `build-release.json` 且远端也带有效序号时，用 `versionSequence` 避免向旧版回退。序号取完整仓库的 `git rev-list --first-parent --count <SHA>`。旧清单或旧安装只有 SHA 时，按 SHA 是否相同判断。
 

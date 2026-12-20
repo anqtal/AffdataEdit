@@ -39,7 +39,7 @@ public sealed class UpdateWindowProbe : MonoBehaviour
             string reason = Environment.GetEnvironmentVariable("AE_TEST_REASON") ?? "";
             bool populated = reason.Length > 0;
             float expectedTop = populated ? -scroll.viewport.anchoredPosition.y + scroll.viewport.rect.height : title.rectTransform.rect.height;
-            if (mode != "offline" && (title.text != (mode == "minor" ? "发现新版本" : "重要更新")
+            if (mode != "offline" && (title.text != (mode == "minor" ? "发现新版本" : "发现新版本 | 重要更新")
                 || body.text != reason || body.richText || body.parseCtrlCharacters
                 || scroll.gameObject.activeInHierarchy != populated
                 || (scroll.viewport.rect.height > 0) != populated
