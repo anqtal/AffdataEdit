@@ -1,9 +1,10 @@
-// Normalize difficulty artwork brightness while retaining its color direction and alpha.
+// Use the original artwork hue with a scale-independent diagonal silhouette.
 Shader "AffdataEdit/UI/Difficulty Palette"
 {
     Properties
     {
         [PerRendererData] _MainTex ("HUD Artwork", 2D) = "white" {}
+        _ChipSize ("Face width, height, slant", Vector) = (20,20.92,12.30588,0)
         _Brightness ("Brightness", Range(0,1)) = 0.29
         _SurfaceColor ("Surface", Color) = (0.13,0.13,0.13,1)
         _RaisedColor ("Raised Surface", Color) = (0.19,0.19,0.19,1)
@@ -63,13 +64,14 @@ Shader "AffdataEdit/UI/Difficulty Palette"
                 float4 vertex : SV_POSITION;
                 fixed4 face : COLOR;
                 
-                float2 uv : TEXCOORD0;
+                float2 local : TEXCOORD0;
                 float4 mask : TEXCOORD1;
             };
 
             sampler2D _MainTex;
             fixed4 _SurfaceColor, _RaisedColor, _BorderColor, _TextColor;
             float _Brightness;
+            float4 _ChipSize;
             float4 _ClipRect;
             float _MaskSoftnessX, _MaskSoftnessY;
             float _UIMaskSoftnessX, _UIMaskSoftnessY;
@@ -81,12 +83,12 @@ Shader "AffdataEdit/UI/Difficulty Palette"
                 UNITY_INITIALIZE_OUTPUT(FragmentInput, output);
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                // Keep the original geometry and alpha mask.
                 output.vertex = UnityObjectToClipPos(input.vertex);
                 if (_UIVertexColorAlwaysGammaSpace && !IsGammaSpace())
                     input.color.rgb = UIGammaToLinear(input.color.rgb);
                 output.face = input.color;
-                output.uv = input.uv;
+                // Canvas batching transforms vertices into canvas space. Use sprite-local UVs.
+                output.local = input.uv * float2(_ChipSize.x + _ChipSize.z, _ChipSize.y);
 
                 float2 pixelSize = output.vertex.w
                     / abs(mul((float2x2)UNITY_MATRIX_P, _ScreenParams.xy));
@@ -100,17 +102,20 @@ Shader "AffdataEdit/UI/Difficulty Palette"
 
             fixed4 Frag(FragmentInput input) : SV_Target
             {
-                fixed4 coverage = tex2D(_MainTex, input.uv);
-                half3 rgb = IsGammaSpace() ? coverage.rgb : LinearToGammaSpace(coverage.rgb);
+                half3 hue = tex2D(_MainTex, float2(.5, .5)).rgb;
+                half3 rgb = IsGammaSpace() ? hue : LinearToGammaSpace(hue);
                 half brightness = dot(rgb, half3(0.2126, 0.7152, 0.0722));
                 // Scale the original RGB together. Never blend white into the difficulty color.
                 half peak = max(rgb.r, max(rgb.g, rgb.b));
                 half gain = min(_Brightness / max(0.0001, brightness), 0.95 / max(0.0001, peak));
-                rgb *= gain;
+                float y = input.local.y / _ChipSize.y;
+                float diagonal = input.local.x - y * _ChipSize.z;
+                rgb = saturate(rgb * gain * lerp(.78, 1.10, y));
                 if (!IsGammaSpace()) rgb = GammaToLinearSpace(rgb);
                 fixed4 color = fixed4(rgb, 1);
                 color *= input.face;
-                color.a *= coverage.a;
+                float edge = min(diagonal, _ChipSize.x - diagonal);
+                color.a *= saturate(.5 + edge / max(fwidth(diagonal), .0001));
                 color.rgb *= color.a;
                 #if UNITY_UI_CLIP_RECT
                 half2 mask = saturate((_ClipRect.zw - _ClipRect.xy - abs(input.mask.xy)) * input.mask.zw);

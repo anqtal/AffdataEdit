@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using Text = TMPro.TMP_Text;
@@ -442,9 +442,13 @@ namespace Arcade.Compose
 			GameplayManager.ResetJudge();
 		}
 
-		public void Play() => EnterPlayer(true);
+		internal enum HudMode { Editor, Preview, FullPlayback }
+		internal HudMode CurrentHud { get; private set; }
+		private FullPlaybackHud fullPlaybackHud;
 
-		internal void EnterPlayer(bool playImmediately)
+		public void Play() => EnterPlayer(HudMode.Preview);
+
+		internal void EnterPlayer(HudMode mode)
 		{
 			if (AdeProjectManager.Instance.CurrentProjectMetadata == null || !ArcGameplayManager.Instance.IsLoaded)
 			{
@@ -455,10 +459,10 @@ namespace Arcade.Compose
 			if (switchingMode) return;
 			switchingMode = true;
 
-			if (playImmediately) GameplayManager.Play();
-			AnimateModeSwitch(false);
+			if (mode == HudMode.Preview) GameplayManager.Play();
+			AnimateModeSwitch(mode);
 
-			SetPlayerHud(true);
+			SetHudMode(mode);
 
 			// Keep a prepared Hold/Arc edit alive while previewing; cursor pickers pause in player mode.
 			if (!AdeOperationManager.Instance.HasOngoingOperation)
@@ -482,15 +486,23 @@ namespace Arcade.Compose
 			switchingMode = true;
 
 			GameplayManager.Pause();
-			AnimateModeSwitch(true);
-
-			SetPlayerHud(false);
-
+			bool fromFullPlayback = CurrentHud == HudMode.FullPlayback;
+			SetHudMode(HudMode.Editor);
 			IsEditorMode = true;
+
+			if (fromFullPlayback)
+			{
+				// Full playback kept the editor HUD hidden at its resting size.
+				// Escape can arrive after LateUpdate, so lay out the first frame now.
+				hudPlayerBlend = 1f;
+				LayoutOrdinaryHud();
+			}
+			AnimateModeSwitch(HudMode.Editor);
 		}
 
-		private void AnimateModeSwitch(bool editorMode)
+		private void AnimateModeSwitch(HudMode mode)
 		{
+			bool editorMode = mode == HudMode.Editor;
 			modeSwitchMotions.Cancel();
 			Ease ease = editorMode ? ToEditorModeEase : ToPlayerModeEase;
 			LMotion.Create(TopBar.anchoredPosition.y, editorMode ? 0 : TopBar.sizeDelta.y, ModeSwitchDuration)
@@ -509,6 +521,8 @@ namespace Arcade.Compose
 			LMotion.Create(GameplayViewRect, editorMode ? EditorModeGameplayCameraRect : new Rect(0, 0, 1, 1), ModeSwitchDuration)
 				.WithEase(ease).WithScheduler(MotionScheduler.Update)
 				.Bind(this, (rect, compose) => { compose.GameplayViewRect = rect; }).AddTo(modeSwitchMotions);
+            // Entering full playback leaves the hidden ordinary HUD untouched.
+            if (mode == HudMode.FullPlayback) return;
             LMotion.Create(hudPlayerBlend, editorMode ? 0f : 1f, .25f)
                 .WithEase(Ease.OutCubic).WithScheduler(MotionScheduler.Update)
                 .Bind(this, (value, compose) => { compose.hudPlayerBlend = value; }).AddTo(modeSwitchMotions);
@@ -533,13 +547,38 @@ namespace Arcade.Compose
             else GameplayManager.Play();
         }
 
-        internal void SetExportView(bool exporting)
+        internal void SetExportView(HudMode mode)
         {
             modeSwitchMotions.Complete();
-            IsEditorMode = !exporting;
-            hudPlayerBlend = exporting ? 1 : 0;
-            GameplayViewRect = exporting ? new Rect(0, 0, 1, 1) : EditorModeGameplayCameraRect;
-            SetPlayerHud(exporting);
+            IsEditorMode = mode == HudMode.Editor;
+            GameplayViewRect = IsEditorMode ? EditorModeGameplayCameraRect : new Rect(0, 0, 1, 1);
+            if (mode == CurrentHud && IsEditorMode) return;
+            if (mode == HudMode.Preview || CurrentHud == HudMode.Preview)
+                hudPlayerBlend = mode == HudMode.Preview ? 1 : 0;
+            SetHudMode(mode);
+        }
+
+        private void SetHudMode(HudMode mode)
+        {
+            bool wasFull = CurrentHud == HudMode.FullPlayback;
+            bool full = mode == HudMode.FullPlayback;
+            CurrentHud = mode;
+            if (full != wasFull)
+            {
+                if (full) HideHudMarquee();
+                if (!fullPlaybackHud)
+                    fullPlaybackHud = FullPlaybackHud.Create(this, InfoCanvasGroup.transform.parent);
+                fullPlaybackHud.SetVisible(full);
+                PauseButton.gameObject.SetActive(!full);
+                InfoCanvasGroup.alpha = full ? 0 : 1;
+                InfoCanvasGroup.blocksRaycasts = !full;
+                InfoCanvasGroup.interactable = !full;
+                // The slider ignores the parent CanvasGroup and would otherwise intercept clicks.
+                AdeTimingSlider.Instance.gameObject.SetActive(!full);
+                GameplayManager.SetPlayerTimeline(full);
+            }
+            if (!full && (!wasFull || mode == HudMode.Preview))
+                SetPlayerHud(mode == HudMode.Preview);
         }
 
         private void SetPlayerHud(bool playing)
@@ -547,6 +586,7 @@ namespace Arcade.Compose
             if (!playing) HideHudMarquee();
             marqueeTime = 0;
             PauseButtonImage.sprite = playing ? PausePause : PausePlay;
+            AdeUiTheme.SetTransportArtwork(playing);
             PauseButton.spriteState = new SpriteState { pressedSprite = playing ? PausePausePressed : PausePlayPressed };
             InfoCanvasGroup.interactable = !playing;
             TimingSliderHandle.sprite = playing ? GlowSliderSprite : DefaultSliderSprite;
@@ -555,6 +595,8 @@ namespace Arcade.Compose
         }
 
         private float hudPlayerBlend;
+        private PlaybackHudEdges pauseEdges, panelEdges;
+        private Vector2 editorPanelSize;
         private CanvasGroup difficultyButtons, songFields;
         private RectTransform hudRating, hudName, hudComposer, hudDifficulties, hudDifficultyCut;
         private readonly HudMarquee nameMarquee = new HudMarquee(), composerMarquee = new HudMarquee();
@@ -564,34 +606,44 @@ namespace Arcade.Compose
         private void LateUpdate()
         {
             UpdateGameplayProjection();
-            // Keep the editor tool layout intact; the player HUD uses AA's 1.5x
-            // groups on a 1920x1080 Expand canvas, including ultrawide outputs.
-            float playerScale = 1;
-            if (EditorCanvas && GameplayCamera)
-            {
-                var canvas = EditorCanvas.GetComponent<Canvas>();
-                var output = GameplayCamera.targetTexture;
-                float width = output ? output.width : Screen.width;
-                float height = output ? output.height : Screen.height;
-                playerScale = 1.5f * Mathf.Min(width / 1920f, height / 1080f) / canvas.scaleFactor;
-            }
+            if (CurrentHud != HudMode.FullPlayback) LayoutOrdinaryHud();
+        }
+
+        private void LayoutOrdinaryHud()
+        {
+            if (!EditorCanvas) return;
+            Vector2 bounds = EditorCanvas.rect.size;
+            float playerScale = PlaybackHudLayout.Scale(bounds);
+            if (playerScale <= 0) return;
             float scale = Mathf.Lerp(1, playerScale, hudPlayerBlend);
+            float overhang = PlaybackHudLayout.Overhang * hudPlayerBlend;
             if (PauseButtonImage)
             {
                 var rect = PauseButtonImage.rectTransform;
                 rect.localScale = new Vector3(scale, scale, 1);
-                rect.sizeDelta = Vector2.Lerp(new Vector2(254, 100), new Vector2(237, 99), hudPlayerBlend);
-                // AA's legacy pause: 170-237, then -50 when the HP sidebar is hidden.
-                rect.anchoredPosition = new Vector2(Mathf.Lerp(-65, -117, hudPlayerBlend), -20) * scale;
+                rect.sizeDelta = Vector2.Lerp(new Vector2(254, 100), PlaybackHudLayout.PauseSize, hudPlayerBlend);
+                // The editor button pivots on its left, the playback sprite on its right.
+                float left = PlaybackHudLayout.PauseRight(bounds / playerScale) - PlaybackHudLayout.PauseSize.x;
+                rect.anchoredPosition = new Vector2(Mathf.Lerp(-65, left, hudPlayerBlend), -PlaybackHudLayout.Top) * scale;
+                if (!pauseEdges && hudPlayerBlend > 0)
+                    pauseEdges = rect.gameObject.AddComponent<PlaybackHudEdges>();
+                if (pauseEdges) pauseEdges.SetBlend(hudPlayerBlend, true);
             }
             if (InfoCanvasGroup)
             {
                 var rect = (RectTransform)InfoCanvasGroup.transform;
                 rect.localScale = new Vector3(scale, scale, 1);
-                // AA places the legacy information artwork 30 units beyond the right edge.
-                rect.anchoredPosition = new Vector2(Mathf.Lerp(0, 30, hudPlayerBlend), -20) * scale;
-                // In play AA pushes the panel 30 units out, so the difficulty buttons, rating
-                // cut and info text shift left together to stay inside the visible edge.
+                rect.anchoredPosition = new Vector2(overhang, -PlaybackHudLayout.Top) * scale;
+                if (!panelEdges && hudPlayerBlend > 0)
+                {
+                    editorPanelSize = rect.sizeDelta;
+                    panelEdges = rect.gameObject.AddComponent<PlaybackHudEdges>();
+                }
+                if (panelEdges)
+                {
+                    rect.sizeDelta = Vector2.Lerp(editorPanelSize, PlaybackHudLayout.PanelSize, hudPlayerBlend);
+                    panelEdges.SetBlend(hudPlayerBlend, false);
+                }
                 if (!hudRating)
                 {
                     hudRating = (RectTransform)rect.Find("Difficult");
@@ -603,16 +655,17 @@ namespace Arcade.Compose
                     hudDifficultyCut = rect.Find("DifficultyCut") as RectTransform;
                 }
                 // Measure where the window actually cuts the panel instead of assuming the
-                // 30-unit offset; the gameplay camera's projection also moves this edge.
-                float shift = VisibleHudRight(rect, -30 * hudPlayerBlend);
-                AdeTimingSlider.Instance.AlignRight(shift);
+                // nominal overhang; the gameplay camera's projection also moves this edge.
+                float shift = VisibleHudRight(rect, -overhang);
+                AdeTimingSlider.Instance.AlignEdges(shift, hudPlayerBlend);
                 difficultyButtons.alpha = 1f - hudPlayerBlend;
                 difficultyButtons.blocksRaycasts = IsEditorMode;
-                hudDifficulties.anchoredPosition = new Vector2(-284 + shift, hudDifficulties.anchoredPosition.y);
+                hudDifficulties.anchoredPosition = new Vector2(shift - PlaybackHudLayout.CutWidth - hudDifficulties.rect.width,
+                    hudDifficulties.anchoredPosition.y);
                 if (hudDifficultyCut) hudDifficultyCut.anchoredPosition = new Vector2(shift, hudDifficultyCut.anchoredPosition.y);
-                // Centre the rating between the cut's near (upper) slant corner, 110.5 units
-                // in from its right edge, and the visible window edge, `shift` in panel space.
-                hudRating.anchoredPosition = new Vector2((shift - 110.5f + shift) / 2 - hudRating.sizeDelta.x / 2,
+                // Full playback places the rating 84 units from the panel's right
+                // edge, of which 25 units extend beyond the screen.
+                hudRating.anchoredPosition = new Vector2(shift - (84 - PlaybackHudLayout.Overhang) - hudRating.sizeDelta.x / 2,
                     hudRating.anchoredPosition.y);
                 // Like AA (text clipped at -36 with the panel 25 out), text ends 11 units
                 // inside the visible edge; fields have 10 units of padding on each side.

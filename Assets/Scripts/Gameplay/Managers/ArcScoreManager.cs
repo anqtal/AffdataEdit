@@ -24,6 +24,7 @@ namespace Arcade.Gameplay
 		public Text ComboText;
 
 		private int combo;
+        internal int JudgementsReached => combo;
 		private readonly List<int> judgeTimings = new List<int>();
         private readonly List<ArcLongNote> denseNotes = new List<ArcLongNote>();
         private readonly List<ArcSlide> scoringSlides = new List<ArcSlide>();
@@ -31,6 +32,7 @@ namespace Arcade.Gameplay
 		private bool scoreDirty = true;
 		private double singleScore;
 		private int displayedScore = -1, displayedCombo = -1;
+        internal string DisplayedScoreText { get; private set; } = "00000000";
 
 		internal static void Invalidate()
 		{
@@ -60,7 +62,8 @@ namespace Arcade.Gameplay
 			if (displayedScore != score)
 			{
 				displayedScore = score;
-				ScoreText.text = score.ToString("D8", CultureInfo.InvariantCulture);
+				DisplayedScoreText = score.ToString("D8", CultureInfo.InvariantCulture);
+				ScoreText.text = DisplayedScoreText;
 			}
 			int visibleCombo = combo < 2 ? 0 : combo;
 			if (displayedCombo != visibleCombo)

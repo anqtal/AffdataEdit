@@ -123,6 +123,7 @@ namespace Arcade.Compose
 				Destroy(sprite);
 			}
 			if (hudMaterial) Destroy(hudMaterial);
+            if (transportMaterial) Destroy(transportMaterial);
 			if (Instance == this) Instance = null;
 		}
 	}

@@ -4,6 +4,7 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using HudMode = Arcade.Compose.ArcadeComposeManager.HudMode;
 
 namespace Arcade.Compose.Feature
 {
@@ -17,7 +18,7 @@ namespace Arcade.Compose.Feature
         private readonly int dialogIndex;
         private readonly Canvas dialogCanvas;
         private readonly bool dialogSorting;
-        private readonly bool previousEditorMode;
+        private readonly HudMode previousHud;
         private readonly List<(CanvasGroup group, float alpha, bool added)> hidden = new List<(CanvasGroup, float, bool)>();
         private GameObject overlay;
         private RenderTexture output;
@@ -27,7 +28,7 @@ namespace Arcade.Compose.Feature
         internal PreviewCaptureView(ArcadeComposeManager compose)
         {
             this.compose = compose;
-            previousEditorMode = compose.IsEditorMode;
+            previousHud = compose.CurrentHud;
             previous = compose.EditorCamera.targetTexture;
             dialogs = compose.EditorCanvas.Find("Dialogs");
             dialogIndex = dialogs.GetSiblingIndex();
@@ -80,28 +81,24 @@ namespace Arcade.Compose.Feature
                 bool added = !group;
                 if (added) group = child.gameObject.AddComponent<CanvasGroup>();
                 hidden.Add((group, group.alpha, added));
-                group.alpha = 0;
             }
             compose.EditorCamera.targetTexture = output;
             compose.EditorCamera.ResetAspect();
-            compose.SetExportView(true);
+            if (fullPlayback) Presentation = new FullPlaybackView(compose.EditorCanvas, capture: true);
+            SetView(fullPlayback ? HudMode.Editor : HudMode.Preview);
             Canvas.ForceUpdateCanvases();
-            if (fullPlayback)
-            {
-                Presentation = new FullPlaybackView(compose.EditorCanvas, capture: true);
-                Presentation.Begin(AdeProjectManager.Instance);
-            }
+            Presentation?.Begin(AdeProjectManager.Instance);
         }
 
-        private bool playerView = true;
+        private HudMode? currentView;
 
-        internal void SetPlayerView(bool playing)
+        internal void SetView(HudMode mode)
         {
-            if (playing == playerView) return;
-            playerView = playing;
+            if (currentView == mode) return;
+            currentView = mode;
             foreach (var item in hidden)
-                if (item.group) item.group.alpha = playing ? 0 : item.alpha;
-            compose.SetExportView(playing);
+                if (item.group) item.group.alpha = mode == HudMode.Editor ? item.alpha : 0;
+            compose.SetExportView(mode);
         }
 
         internal void WriteFrame(Stream stream)
@@ -132,7 +129,7 @@ namespace Arcade.Compose.Feature
             dialogs.SetParent(compose.EditorCanvas, false);
             dialogs.SetSiblingIndex(dialogIndex);
             dialogCanvas.overrideSorting = dialogSorting;
-            compose.SetExportView(!previousEditorMode);
+            compose.SetExportView(previousHud);
             if (overlay) { overlay.SetActive(false); Object.Destroy(overlay); }
             if (readback) Object.Destroy(readback);
             if (output) { output.Release(); Object.Destroy(output); }

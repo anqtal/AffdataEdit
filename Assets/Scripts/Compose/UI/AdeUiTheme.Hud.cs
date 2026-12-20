@@ -8,9 +8,21 @@ namespace Arcade.Compose
 {
     public sealed partial class AdeUiTheme
     {
-        private Material hudMaterial;
+        private Material hudMaterial, transportMaterial;
+
+        internal static void SetTransportArtwork(bool playing)
+        {
+            if (Instance && Instance.transportMaterial)
+                Instance.transportMaterial.SetFloat("_Transport", playing ? 2 : 1);
+        }
         private static TMP_FontAsset hudRegular, hudSemibold;
         private static Material titleShadow, artistShadow;
+
+        // Full playback shares the typefaces and materials, never the editable text fields.
+        internal static TMP_FontAsset HudRegular => HudFont(ref hudRegular, "Regular");
+        internal static TMP_FontAsset HudSemibold => HudFont(ref hudSemibold, "Semibold");
+        internal static Material TitleShadow => titleShadow;
+        internal static Material ArtistShadow => artistShadow;
 
         private static TMP_FontAsset HudFont(ref TMP_FontAsset cached, string weight)
         {
@@ -77,6 +89,7 @@ namespace Arcade.Compose
                 muted = Color.Lerp(surface, Color.white, .78f);
             }
             if (!hudMaterial) hudMaterial = new Material(Resources.Load<Shader>("AffdataEdit/Theme/HudPalette"));
+            hudMaterial.SetTexture("_LabelMasks", Resources.Load<Texture2D>("AffdataEdit/Theme/HudLabelMasks"));
             hudMaterial.SetColor("_SurfaceColor", surface);
             hudMaterial.SetColor("_RaisedColor", raised);
             hudMaterial.SetColor("_BorderColor", border);
@@ -86,7 +99,9 @@ namespace Arcade.Compose
             panel.sprite = darkSprites[11];
             panel.material = hudMaterial;
             panel.color = Color.white;
-            compose.PauseButtonImage.material = hudMaterial;
+            if (!transportMaterial) transportMaterial = new Material(hudMaterial);
+            else transportMaterial.CopyPropertiesFromMaterial(hudMaterial);
+            compose.PauseButtonImage.material = transportMaterial;
             compose.PauseButtonImage.color = Color.white;
             compose.TimingSliderHandle.color = foreground;
             var timingSlider = compose.TimingSliderHandle.GetComponentInParent<Slider>();
@@ -96,6 +111,7 @@ namespace Arcade.Compose
             compose.SetPlayPressedSprite(darkSprites[13]);
             compose.SetPauseSprite(darkSprites[14]);
             compose.SetPausePressedSprite(darkSprites[15]);
+            SetTransportArtwork(compose.PauseButtonImage.sprite == darkSprites[14]);
             AlignToolbarEdges(compose.LeftBarView, compose.PauseButtonImage.rectTransform, compose.BottomBarView);
             AlignToolbarEdges(compose.RightBarView, panel.rectTransform, compose.BottomBarView);
             var score = ArcScoreManager.Instance.ScoreText;
@@ -117,24 +133,22 @@ namespace Arcade.Compose
             // strip. ArcadeComposeManager places the difficulty buttons, cut and the
             // shared text right edge for editor and player positions.
             var rating = (RectTransform)panel.Find("Difficult");
-            // The 40-unit field is centred on the 32-unit cut (-90 to -122); like AA, the
-            // capitals sit centred on it, one unit low.
+            // Match the 112-unit playback label inside two 10-unit text insets.
             rating.anchoredPosition = new Vector2(rating.anchoredPosition.x, -87);
-            rating.sizeDelta = new Vector2(112, 40);
+            rating.sizeDelta = new Vector2(112 + 2 * 10, 40);
             var ratingInput = rating.GetComponent<TMP_InputField>();
             ratingInput.characterLimit = 0;
             var ratingText = ratingInput.textComponent;
             var font = HudFont(ref hudSemibold, "Semibold");
             if (font) ratingText.font = font;
-            // Capline centres the capitals; Midline also counted descender room and sat high.
-            ratingText.alignment = TextAlignmentOptions.Capline;
+            ratingText.alignment = TextAlignmentOptions.Center;
             // Capitals take about 0.42 of the strip height (AA's 3/8 read too small in
             // Kazesawa). Longer ratings shrink a little instead of running into the buttons.
             ratingText.enableAutoSizing = true;
             ratingText.fontSizeMin = 14;
             ratingText.fontSizeMax = 18;
             if (ratingInput.placeholder is TMP_Text placeholder)
-                placeholder.alignment = TextAlignmentOptions.Capline;
+                placeholder.alignment = TextAlignmentOptions.Center;
             UseCjkPlaceholder(ratingInput);
             // AA's title/artist lines (-145/-173) are centred on the cover (-113 to -203).
             var fields = panel.Find("SongFields");

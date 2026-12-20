@@ -172,7 +172,7 @@ namespace Arcade.Compose
             if (!prepared && Mathf.Max(audioTime, visualTime) >= PrepareAt)
             {
                 prepared = true;
-                compose.EnterPlayer(false);
+                compose.EnterPlayer(ArcadeComposeManager.HudMode.FullPlayback);
                 game.PrepareDelayed();
                 ArcCameraManager.Instance.ResetCamera();
                 ArcSceneControlManager.Instance.ResetScene();

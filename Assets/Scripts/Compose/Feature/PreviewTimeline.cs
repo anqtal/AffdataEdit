@@ -1,6 +1,7 @@
 using System;
 using Arcade.Gameplay;
 using UnityEngine;
+using HudMode = Arcade.Compose.ArcadeComposeManager.HudMode;
 
 namespace Arcade.Compose.Feature
 {
@@ -57,7 +58,7 @@ namespace Arcade.Compose.Feature
             float result = (ms - ResultAt.GetValueOrDefault() - delay) / 1000;
             bool prepared = Math.Max(intro, (ms - IntroAt) / 1000) >= AdeFullPlayback.PrepareAt;
             bool returned = ResultAt.HasValue && result >= AdeFullPlayback.CloseAtEnd + AdeShutterManager.CloseDuration;
-            capture.SetPlayerView(prepared && !returned);
+            capture.SetView(prepared && !returned ? HudMode.FullPlayback : HudMode.Editor);
             if (!prepared || returned)
             {
                 if (frame == 0 || game.IsPlaying)

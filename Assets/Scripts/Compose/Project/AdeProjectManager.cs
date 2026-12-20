@@ -87,6 +87,7 @@ namespace Arcade.Compose
 		public Image CoverImage;
 		public Image[] DifficultyImages;
         private Material difficultyNormal, difficultySelected, difficultyBeyondNormal;
+        private Vector4 difficultyChipSize;
         private Image difficultyCut;
         private Texture2D difficultyCutTexture;
         private Sprite difficultyCutSprite;
@@ -156,6 +157,7 @@ namespace Arcade.Compose
 			CreateCoverArtwork();
 			ConfigureHudInputNavigation(Name, Composer, Diff);
 			CreateDifficultyCut();
+			difficultyChipSize = DifficultyChip.Layout(DifficultyImages);
 		}
 
 		private void CreateCoverArtwork()
@@ -177,10 +179,9 @@ namespace Arcade.Compose
 
         private void CreateDifficultyCut()
         {
-            // AA marks the editable rating with a slanted, difficulty-coloured cut in the strip.
-            // Its slant (31 px over 64, as 29 over 60 before) matches the difficulty buttons'
-            // angle and is kept unstretched.
-            const int width = 64, height = 64, slant = 31;
+            // Playback uses a 226 x 49 wedge with a 48-pixel diagonal.
+            // Keep the editor's difficulty-dependent tint and the bottom antialias row.
+            const int width = 226, height = 49, slant = PlaybackHudLayout.CutSlant;
             difficultyCutTexture = new Texture2D(width, height, TextureFormat.RGBA32, false)
             {
                 wrapMode = TextureWrapMode.Clamp,
@@ -190,30 +191,22 @@ namespace Arcade.Compose
             for (int y = 0; y < height; y++)
                 for (int x = 0; x < width; x++)
                 {
-                    int covered = 0;
-                    for (int sy = 0; sy < 4; sy++)
-                        for (int sx = 0; sx < 4; sx++)
-                            if (x + (sx + .5f) / 4 >= slant * (y + (sy + .5f) / 4) / height) covered++;
-                    pixels[y * width + x] = new Color32(255, 255, 255, (byte)(covered * 255 / 16));
+                    float coverage = Mathf.Clamp01(x - slant * y / (float)(height - 1) + .5f);
+                    pixels[y * width + x] = new Color32(255, 255, 255, (byte)(coverage * (y == 0 ? 64 : 255)));
                 }
             difficultyCutTexture.SetPixels32(pixels);
             difficultyCutTexture.Apply(false, true);
-            // 200 px per unit: the 64 px texture is the 32-unit strip height.
-            difficultyCutSprite = Sprite.Create(difficultyCutTexture, new Rect(0, 0, width, height), Vector2.one, 200,
-                0, SpriteMeshType.FullRect, new Vector4(slant + 1, 0, 0, 0));
+            difficultyCutSprite = Sprite.Create(difficultyCutTexture, new Rect(0, 0, width, height),
+                Vector2.one, 100, 0, SpriteMeshType.FullRect);
             var cut = new GameObject("DifficultyCut", typeof(RectTransform), typeof(Image));
             var rect = (RectTransform)cut.transform;
             rect.SetParent(Diff.transform.parent, false);
             rect.SetSiblingIndex(Diff.transform.GetSiblingIndex());
             rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
-            // Spans the strip from just after the Eternal button to the panel edge. Like AA's
-            // DiffCut it fills the strip's full height (SongInfo rows 405-548: -90 to -122),
-            // so no strip colour shows above or below it.
-            rect.sizeDelta = new Vector2(126, 32);
-            rect.anchoredPosition = new Vector2(0, -90);
+            rect.sizeDelta = new Vector2(PlaybackHudLayout.CutWidth, height * PlaybackHudLayout.CutScale);
+            rect.anchoredPosition = new Vector2(0, -PlaybackHudLayout.CutTop);
             difficultyCut = cut.GetComponent<Image>();
             difficultyCut.sprite = difficultyCutSprite;
-            difficultyCut.type = Image.Type.Sliced;
             difficultyCut.raycastTarget = false;
             difficultyCut.enabled = false;
         }
@@ -242,9 +235,13 @@ namespace Arcade.Compose
             if (!difficultyNormal)
             {
                 var shader = Resources.Load<Shader>("AffdataEdit/Theme/DifficultyPalette");
-                difficultyNormal = new Material(shader); difficultyNormal.SetFloat("_Brightness", .29f);
-                difficultySelected = new Material(shader); difficultySelected.SetFloat("_Brightness", .32f);
-                difficultyBeyondNormal = new Material(shader); difficultyBeyondNormal.SetFloat("_Brightness", .18f);
+                difficultyNormal = new Material(shader);
+                difficultyNormal.SetVector("_ChipSize", difficultyChipSize);
+                const float unselectedGain = 1.35f;
+                difficultyNormal.SetFloat("_Brightness", .29f * unselectedGain);
+                difficultySelected = new Material(difficultyNormal);
+                difficultyBeyondNormal = new Material(difficultyNormal);
+                difficultyBeyondNormal.SetFloat("_Brightness", .18f * unselectedGain);
             }
             // Keep the approved Past/Present/Beyond levels; lift Future and Eternal independently.
             float selectedBrightness = selected == 0 ? .53f : selected == 1 ? .78f : selected == 2 ? .42f : selected == 4 ? .53f : .32f;
@@ -253,7 +250,7 @@ namespace Arcade.Compose
             {
                 var image = DifficultyImages[i];
                 image.material = i == selected ? difficultySelected : i == 3 ? difficultyBeyondNormal : difficultyNormal;
-                image.color = new Color(1, 1, 1, i == selected ? 1 : .65f);
+                image.color = new Color(1, 1, 1, selected < 0 ? .6f : i == selected ? 1f : .4f);
             }
             if (difficultyCut)
             {
